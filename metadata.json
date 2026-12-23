@@ -1,0 +1,6 @@
+{
+  "name": "Smart Library Management System",
+  "description": "Full-stack university library management platform with dedicated Student and Admin portals, live barcode and QR scanning, book circulation, verified payment tracking, and due-date reminders.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

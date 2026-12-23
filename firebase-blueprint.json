@@ -1,0 +1,553 @@
+{
+  "entities": {
+    "Student": {
+      "title": "Student",
+      "description": "Registered university student account with PII restricted to the student owner and verified administrators.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "phoneNumber": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 24,
+          "pattern": "^[+0-9\\s\\-()]+$"
+        },
+        "usn": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32,
+          "pattern": "^[A-Za-z0-9\\-]+$"
+        },
+        "department": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "libraryCardNumber": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 40,
+          "pattern": "^[A-Za-z0-9\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["student"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "studentName", "email", "phoneNumber", "usn", "department", "libraryCardNumber", "role", "createdAt", "updatedAt"]
+    },
+    "Admin": {
+      "title": "Admin",
+      "description": "Authorized library administrator record granting role-based access to circulation, catalog, payments, and reminders.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "adminName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "phoneNumber": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 24,
+          "pattern": "^[+0-9\\s\\-()]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "adminName", "email", "phoneNumber", "role", "createdAt", "updatedAt"]
+    },
+    "Book": {
+      "title": "Book",
+      "description": "Library catalog entry with inventory counts, barcode, shelf location, borrowing fee, and fine rate.",
+      "type": "object",
+      "properties": {
+        "bookCode": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "pattern": "^[A-Za-z0-9_\\-]+$"
+        },
+        "barcode": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "author": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "isbn": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "publisher": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "shelfLocation": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 800
+        },
+        "totalQuantity": {
+          "type": "integer"
+        },
+        "availableQuantity": {
+          "type": "integer"
+        },
+        "borrowingCharge": {
+          "type": "number"
+        },
+        "dailyFineRate": {
+          "type": "number"
+        },
+        "loanDurationDays": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["bookCode", "barcode", "title", "author", "category", "totalQuantity", "availableQuantity", "borrowingCharge", "dailyFineRate", "loanDurationDays", "createdAt", "updatedAt"]
+    },
+    "BookIssue": {
+      "title": "BookIssue",
+      "description": "Book issue transaction linking a student and a book with due dates, charges, fines, and return status.",
+      "type": "object",
+      "properties": {
+        "studentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "studentLibraryCardNumber": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 40,
+          "pattern": "^[A-Za-z0-9\\-]+$"
+        },
+        "studentPhoneNumber": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 24
+        },
+        "studentEmail": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "bookId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "bookCode": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "bookTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "issueDate": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "dueDate": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "returnDate": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["issued", "returned", "overdue"]
+        },
+        "borrowingCharge": {
+          "type": "number"
+        },
+        "fineAmount": {
+          "type": "number"
+        },
+        "issuedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["studentId", "studentName", "studentLibraryCardNumber", "studentPhoneNumber", "studentEmail", "bookId", "bookCode", "bookTitle", "issueDate", "dueDate", "status", "borrowingCharge", "fineAmount", "issuedBy", "createdAt", "updatedAt"]
+    },
+    "BookReturn": {
+      "title": "BookReturn",
+      "description": "Audit record for returned library books linking back to the issue transaction, student, and book.",
+      "type": "object",
+      "properties": {
+        "issueId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "bookId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "bookCode": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "bookTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "returnDate": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "overdueDays": {
+          "type": "integer"
+        },
+        "fineAssessed": {
+          "type": "number"
+        },
+        "conditionNotes": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "processedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["issueId", "studentId", "studentName", "bookId", "bookCode", "bookTitle", "returnDate", "overdueDays", "fineAssessed", "processedBy", "createdAt"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Borrowing charge or overdue fine payment record requiring explicit admin verification before completion.",
+      "type": "object",
+      "properties": {
+        "studentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "studentEmail": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "bookId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "bookTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "issueId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "amount": {
+          "type": "number"
+        },
+        "chargeType": {
+          "type": "string",
+          "enum": ["borrowing_fee", "overdue_fine", "damage_fee"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "verification_submitted", "completed", "rejected"]
+        },
+        "paymentReference": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "verificationNotes": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "verifiedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "paidAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["studentId", "studentName", "studentEmail", "bookId", "bookTitle", "issueId", "amount", "chargeType", "status", "paymentReference", "verificationNotes", "verifiedBy", "createdAt", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Due-date reminders, overdue alerts, and payment notices delivered via in-app, email, or SMS.",
+      "type": "object",
+      "properties": {
+        "studentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "studentEmail": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "studentPhoneNumber": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 24
+        },
+        "issueId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "bookTitle": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "reminderType": {
+          "type": "string",
+          "enum": ["due_2_days", "due_1_day", "overdue", "payment_due", "general"]
+        },
+        "channel": {
+          "type": "string",
+          "enum": ["email", "sms", "in_app"]
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "deliveryStatus": {
+          "type": "string",
+          "enum": ["sent", "pending_config", "failed", "in_app_delivered"]
+        },
+        "isRead": {
+          "type": "boolean"
+        },
+        "sentBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["studentId", "studentName", "studentEmail", "studentPhoneNumber", "reminderType", "channel", "subject", "message", "deliveryStatus", "isRead", "sentBy", "createdAt", "updatedAt"]
+    },
+    "LibrarySettings": {
+      "title": "LibrarySettings",
+      "description": "Public library operational parameters including payment QR receiver ID and default loan rules.",
+      "type": "object",
+      "properties": {
+        "libraryName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "paymentReceiverId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "paymentPayeeName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "currencyCode": {
+          "type": "string",
+          "enum": ["INR", "USD"]
+        },
+        "defaultLoanDays": {
+          "type": "integer"
+        },
+        "defaultDailyFine": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["libraryName", "paymentReceiverId", "paymentPayeeName", "currencyCode", "defaultLoanDays", "defaultDailyFine", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/students/{studentId}": {
+      "schema": { "$ref": "#/entities/Student" },
+      "description": "Registered student profiles and library card assignments."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/Admin" },
+      "description": "Authorized library administrators."
+    },
+    "/books/{bookId}": {
+      "schema": { "$ref": "#/entities/Book" },
+      "description": "Library book catalog and live stock quantities."
+    },
+    "/bookIssues/{issueId}": {
+      "schema": { "$ref": "#/entities/BookIssue" },
+      "description": "Issued book circulation transactions."
+    },
+    "/bookReturns/{returnId}": {
+      "schema": { "$ref": "#/entities/BookReturn" },
+      "description": "Returned book audit records."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/Payment" },
+      "description": "Pending and verified borrowing fee and overdue fine payments."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Due-date reminders and alert records."
+    },
+    "/librarySettings/{settingId}": {
+      "schema": { "$ref": "#/entities/LibrarySettings" },
+      "description": "Library-wide operational settings such as payment UPI ID and default loan rules."
+    }
+  }
+}

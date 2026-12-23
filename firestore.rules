@@ -1,0 +1,381 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isVerified() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'spandana.1330@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    // Validation blueprints (synchronized with firebase-blueprint.json)
+    function isValidStudent(data) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.phoneNumber is string && data.phoneNumber.size() >= 7 && data.phoneNumber.size() <= 24 && data.phoneNumber.matches('^[+0-9\\s\\-()]+$') &&
+        data.usn is string && data.usn.size() >= 3 && data.usn.size() <= 32 && data.usn.matches('^[A-Za-z0-9\\-]+$') &&
+        data.department is string && data.department.size() >= 2 && data.department.size() <= 80 &&
+        data.libraryCardNumber is string && data.libraryCardNumber.size() >= 3 && data.libraryCardNumber.size() <= 40 && data.libraryCardNumber.matches('^[A-Za-z0-9\\-]+$') &&
+        data.role == 'student' &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdmin(data) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.adminName is string && data.adminName.size() >= 1 && data.adminName.size() <= 120 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.phoneNumber is string && data.phoneNumber.size() >= 7 && data.phoneNumber.size() <= 24 && data.phoneNumber.matches('^[+0-9\\s\\-()]+$') &&
+        data.role == 'admin' &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBook(data) {
+      return data.bookCode is string && data.bookCode.size() >= 2 && data.bookCode.size() <= 40 && data.bookCode.matches('^[A-Za-z0-9_\\-]+$') &&
+        data.barcode is string && data.barcode.size() >= 2 && data.barcode.size() <= 64 && data.barcode.matches('^[A-Za-z0-9_\\-]+$') &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 180 &&
+        data.author is string && data.author.size() >= 1 && data.author.size() <= 120 &&
+        data.category is string && data.category.size() >= 2 && data.category.size() <= 60 &&
+        (!('isbn' in data) || (data.isbn is string && data.isbn.size() <= 32)) &&
+        (!('publisher' in data) || (data.publisher is string && data.publisher.size() <= 120)) &&
+        (!('shelfLocation' in data) || (data.shelfLocation is string && data.shelfLocation.size() <= 40)) &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 800)) &&
+        data.totalQuantity is int && data.totalQuantity >= 0 && data.totalQuantity <= 10000 &&
+        data.availableQuantity is int && data.availableQuantity >= 0 && data.availableQuantity <= data.totalQuantity &&
+        data.borrowingCharge is number && data.borrowingCharge >= 0 && data.borrowingCharge <= 50000 &&
+        data.dailyFineRate is number && data.dailyFineRate >= 0 && data.dailyFineRate <= 1000 &&
+        data.loanDurationDays is int && data.loanDurationDays >= 1 && data.loanDurationDays <= 180 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBookIssue(data) {
+      return data.studentId is string && data.studentId.size() >= 1 && data.studentId.size() <= 128 && data.studentId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120 &&
+        data.studentLibraryCardNumber is string && data.studentLibraryCardNumber.size() >= 3 && data.studentLibraryCardNumber.size() <= 40 && data.studentLibraryCardNumber.matches('^[A-Za-z0-9\\-]+$') &&
+        data.studentPhoneNumber is string && data.studentPhoneNumber.size() >= 7 && data.studentPhoneNumber.size() <= 24 &&
+        data.studentEmail is string && data.studentEmail.size() >= 3 && data.studentEmail.size() <= 160 &&
+        data.bookId is string && data.bookId.size() >= 1 && data.bookId.size() <= 128 && data.bookId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.bookCode is string && data.bookCode.size() >= 2 && data.bookCode.size() <= 40 &&
+        data.bookTitle is string && data.bookTitle.size() >= 1 && data.bookTitle.size() <= 180 &&
+        data.issueDate is timestamp &&
+        data.dueDate is timestamp &&
+        (!('returnDate' in data) || data.returnDate == null || data.returnDate is timestamp) &&
+        data.status in ['issued', 'returned', 'overdue'] &&
+        data.borrowingCharge is number && data.borrowingCharge >= 0 && data.borrowingCharge <= 50000 &&
+        data.fineAmount is number && data.fineAmount >= 0 && data.fineAmount <= 100000 &&
+        data.issuedBy is string && data.issuedBy.size() >= 1 && data.issuedBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBookReturn(data) {
+      return data.issueId is string && data.issueId.size() >= 1 && data.issueId.size() <= 128 && data.issueId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.studentId is string && data.studentId.size() >= 1 && data.studentId.size() <= 128 && data.studentId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120 &&
+        data.bookId is string && data.bookId.size() >= 1 && data.bookId.size() <= 128 && data.bookId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.bookCode is string && data.bookCode.size() >= 2 && data.bookCode.size() <= 40 &&
+        data.bookTitle is string && data.bookTitle.size() >= 1 && data.bookTitle.size() <= 180 &&
+        data.returnDate is timestamp &&
+        data.overdueDays is int && data.overdueDays >= 0 && data.overdueDays <= 3650 &&
+        data.fineAssessed is number && data.fineAssessed >= 0 && data.fineAssessed <= 100000 &&
+        (!('conditionNotes' in data) || (data.conditionNotes is string && data.conditionNotes.size() <= 400)) &&
+        data.processedBy is string && data.processedBy.size() >= 1 && data.processedBy.size() <= 128 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPayment(data) {
+      return data.studentId is string && data.studentId.size() >= 1 && data.studentId.size() <= 128 && data.studentId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120 &&
+        data.studentEmail is string && data.studentEmail.size() >= 3 && data.studentEmail.size() <= 160 &&
+        data.bookId is string && data.bookId.size() >= 1 && data.bookId.size() <= 128 && data.bookId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.bookTitle is string && data.bookTitle.size() >= 1 && data.bookTitle.size() <= 180 &&
+        data.issueId is string && data.issueId.size() >= 1 && data.issueId.size() <= 128 && data.issueId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.amount is number && data.amount > 0 && data.amount <= 100000 &&
+        data.chargeType in ['borrowing_fee', 'overdue_fine', 'damage_fee'] &&
+        data.status in ['pending', 'verification_submitted', 'completed', 'rejected'] &&
+        data.paymentReference is string && data.paymentReference.size() <= 120 &&
+        data.verificationNotes is string && data.verificationNotes.size() <= 300 &&
+        data.verifiedBy is string && data.verifiedBy.size() <= 128 &&
+        (!('paidAt' in data) || data.paidAt == null || data.paidAt is timestamp) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.studentId is string && data.studentId.size() >= 1 && data.studentId.size() <= 128 && data.studentId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120 &&
+        data.studentEmail is string && data.studentEmail.size() >= 3 && data.studentEmail.size() <= 160 &&
+        data.studentPhoneNumber is string && data.studentPhoneNumber.size() >= 7 && data.studentPhoneNumber.size() <= 24 &&
+        (!('issueId' in data) || (data.issueId is string && data.issueId.size() <= 128)) &&
+        (!('bookTitle' in data) || (data.bookTitle is string && data.bookTitle.size() <= 180)) &&
+        data.reminderType in ['due_2_days', 'due_1_day', 'overdue', 'payment_due', 'general'] &&
+        data.channel in ['email', 'sms', 'in_app'] &&
+        data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 160 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 1000 &&
+        data.deliveryStatus in ['sent', 'pending_config', 'failed', 'in_app_delivered'] &&
+        data.isRead is bool &&
+        data.sentBy is string && data.sentBy.size() >= 1 && data.sentBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLibrarySettings(data) {
+      return data.libraryName is string && data.libraryName.size() >= 2 && data.libraryName.size() <= 120 &&
+        data.paymentReceiverId is string && data.paymentReceiverId.size() >= 3 && data.paymentReceiverId.size() <= 120 &&
+        data.paymentPayeeName is string && data.paymentPayeeName.size() >= 2 && data.paymentPayeeName.size() <= 120 &&
+        data.currencyCode in ['INR', 'USD'] &&
+        data.defaultLoanDays is int && data.defaultLoanDays >= 1 && data.defaultLoanDays <= 180 &&
+        data.defaultDailyFine is number && data.defaultDailyFine >= 0 && data.defaultDailyFine <= 1000 &&
+        data.updatedAt is timestamp;
+    }
+
+    // 1. Students (PII isolated to owner or admin)
+    match /students/{studentId} {
+      allow get: if isValidId(studentId) && (isOwner(studentId) || isAdmin());
+      allow list: if isAdmin() || (isVerified() && existing().uid == request.auth.uid);
+      allow create: if isValidId(studentId) &&
+        isVerified() &&
+        isValidStudent(incoming()) &&
+        incoming().keys().hasAll(['uid', 'studentName', 'email', 'phoneNumber', 'usn', 'department', 'libraryCardNumber', 'role', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['uid', 'studentName', 'email', 'phoneNumber', 'usn', 'department', 'libraryCardNumber', 'role', 'createdAt', 'updatedAt']) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (incoming().uid == request.auth.uid && studentId == request.auth.uid && incoming().role == 'student') ||
+          isAdmin()
+        );
+      allow update: if isValidId(studentId) &&
+        isVerified() &&
+        isValidStudent(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().role == existing().role &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (isOwner(studentId) && incoming().diff(existing()).affectedKeys().hasOnly(['studentName', 'email', 'phoneNumber', 'usn', 'department', 'libraryCardNumber', 'updatedAt'])) ||
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['studentName', 'email', 'phoneNumber', 'usn', 'department', 'libraryCardNumber', 'updatedAt']))
+        );
+      allow delete: if isValidId(studentId) && isAdmin();
+    }
+
+    // 2. Admins (strict RBAC)
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(adminId) &&
+        isVerified() &&
+        isValidAdmin(incoming()) &&
+        incoming().keys().hasAll(['uid', 'adminName', 'email', 'phoneNumber', 'role', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['uid', 'adminName', 'email', 'phoneNumber', 'role', 'createdAt', 'updatedAt']) &&
+        incoming().uid == adminId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (isBootstrappedAdmin() || isAdmin());
+      allow update: if isValidId(adminId) &&
+        isVerified() &&
+        isValidAdmin(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().role == existing().role &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['adminName', 'email', 'phoneNumber', 'updatedAt']);
+      allow delete: if isValidId(adminId) && isAdmin();
+    }
+
+    // 3. Books catalog (readable by signed-in users, managed by admins)
+    match /books/{bookId} {
+      allow get: if isValidId(bookId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(bookId) &&
+        isAdmin() &&
+        isValidBook(incoming()) &&
+        incoming().keys().hasAll(['bookCode', 'barcode', 'title', 'author', 'category', 'totalQuantity', 'availableQuantity', 'borrowingCharge', 'dailyFineRate', 'loanDurationDays', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['bookCode', 'barcode', 'title', 'author', 'category', 'isbn', 'publisher', 'shelfLocation', 'description', 'totalQuantity', 'availableQuantity', 'borrowingCharge', 'dailyFineRate', 'loanDurationDays', 'createdAt', 'updatedAt']) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(bookId) &&
+        isAdmin() &&
+        isValidBook(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['bookCode', 'barcode', 'title', 'author', 'category', 'isbn', 'publisher', 'shelfLocation', 'description', 'totalQuantity', 'availableQuantity', 'borrowingCharge', 'dailyFineRate', 'loanDurationDays', 'updatedAt']);
+      allow delete: if isValidId(bookId) && isAdmin();
+    }
+
+    // 4. Book issues (owner or admin read; admin write with relational check)
+    match /bookIssues/{issueId} {
+      allow get: if isValidId(issueId) && isVerified() && (isAdmin() || existing().studentId == request.auth.uid);
+      allow list: if isVerified() && (isAdmin() || existing().studentId == request.auth.uid);
+      allow create: if isValidId(issueId) &&
+        isAdmin() &&
+        isValidBookIssue(incoming()) &&
+        incoming().keys().hasAll(['studentId', 'studentName', 'studentLibraryCardNumber', 'studentPhoneNumber', 'studentEmail', 'bookId', 'bookCode', 'bookTitle', 'issueDate', 'dueDate', 'status', 'borrowingCharge', 'fineAmount', 'issuedBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['studentId', 'studentName', 'studentLibraryCardNumber', 'studentPhoneNumber', 'studentEmail', 'bookId', 'bookCode', 'bookTitle', 'issueDate', 'dueDate', 'returnDate', 'status', 'borrowingCharge', 'fineAmount', 'issuedBy', 'createdAt', 'updatedAt']) &&
+        incoming().issuedBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/students/$(incoming().studentId)) &&
+        exists(/databases/$(database)/documents/books/$(incoming().bookId));
+      allow update: if isValidId(issueId) &&
+        isAdmin() &&
+        isValidBookIssue(incoming()) &&
+        incoming().studentId == existing().studentId &&
+        incoming().bookId == existing().bookId &&
+        incoming().issuedBy == existing().issuedBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['dueDate', 'returnDate', 'status', 'fineAmount', 'updatedAt']);
+      allow delete: if isValidId(issueId) && isAdmin();
+    }
+
+    // 5. Book returns (owner or admin read; admin write)
+    match /bookReturns/{returnId} {
+      allow get: if isValidId(returnId) && isVerified() && (isAdmin() || existing().studentId == request.auth.uid);
+      allow list: if isVerified() && (isAdmin() || existing().studentId == request.auth.uid);
+      allow create: if isValidId(returnId) &&
+        isAdmin() &&
+        isValidBookReturn(incoming()) &&
+        incoming().keys().hasAll(['issueId', 'studentId', 'studentName', 'bookId', 'bookCode', 'bookTitle', 'returnDate', 'overdueDays', 'fineAssessed', 'processedBy', 'createdAt']) &&
+        incoming().keys().hasOnly(['issueId', 'studentId', 'studentName', 'bookId', 'bookCode', 'bookTitle', 'returnDate', 'overdueDays', 'fineAssessed', 'conditionNotes', 'processedBy', 'createdAt']) &&
+        incoming().processedBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/bookIssues/$(incoming().issueId));
+      allow update: if isValidId(returnId) &&
+        isAdmin() &&
+        isValidBookReturn(incoming()) &&
+        incoming().issueId == existing().issueId &&
+        incoming().studentId == existing().studentId &&
+        incoming().bookId == existing().bookId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['conditionNotes', 'fineAssessed', 'overdueDays']);
+      allow delete: if isValidId(returnId) && isAdmin();
+    }
+
+    // 6. Payments (students can ONLY submit reference for verification; NEVER mark completed)
+    match /payments/{paymentId} {
+      allow get: if isValidId(paymentId) && isVerified() && (isAdmin() || existing().studentId == request.auth.uid);
+      allow list: if isVerified() && (isAdmin() || existing().studentId == request.auth.uid);
+      allow create: if isValidId(paymentId) &&
+        isAdmin() &&
+        isValidPayment(incoming()) &&
+        incoming().keys().hasAll(['studentId', 'studentName', 'studentEmail', 'bookId', 'bookTitle', 'issueId', 'amount', 'chargeType', 'status', 'paymentReference', 'verificationNotes', 'verifiedBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['studentId', 'studentName', 'studentEmail', 'bookId', 'bookTitle', 'issueId', 'amount', 'chargeType', 'status', 'paymentReference', 'verificationNotes', 'verifiedBy', 'paidAt', 'createdAt', 'updatedAt']) &&
+        incoming().status == 'pending' &&
+        incoming().verifiedBy == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(paymentId) &&
+        isVerified() &&
+        isValidPayment(incoming()) &&
+        incoming().studentId == existing().studentId &&
+        incoming().bookId == existing().bookId &&
+        incoming().issueId == existing().issueId &&
+        incoming().amount == existing().amount &&
+        incoming().chargeType == existing().chargeType &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            isOwner(existing().studentId) &&
+            (existing().status == 'pending' || existing().status == 'rejected') &&
+            incoming().status == 'verification_submitted' &&
+            incoming().paymentReference.size() >= 6 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paymentReference', 'updatedAt'])
+          ) ||
+          (
+            isAdmin() &&
+            existing().status != 'completed' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paymentReference', 'verificationNotes', 'verifiedBy', 'paidAt', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(paymentId) && isAdmin();
+    }
+
+    // 7. Notifications & reminders
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && isVerified() && (isAdmin() || existing().studentId == request.auth.uid);
+      allow list: if isVerified() && (isAdmin() || existing().studentId == request.auth.uid);
+      allow create: if isValidId(notificationId) &&
+        isAdmin() &&
+        isValidNotification(incoming()) &&
+        incoming().keys().hasAll(['studentId', 'studentName', 'studentEmail', 'studentPhoneNumber', 'reminderType', 'channel', 'subject', 'message', 'deliveryStatus', 'isRead', 'sentBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['studentId', 'studentName', 'studentEmail', 'studentPhoneNumber', 'issueId', 'bookTitle', 'reminderType', 'channel', 'subject', 'message', 'deliveryStatus', 'isRead', 'sentBy', 'createdAt', 'updatedAt']) &&
+        incoming().sentBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(notificationId) &&
+        isVerified() &&
+        isValidNotification(incoming()) &&
+        incoming().studentId == existing().studentId &&
+        incoming().sentBy == existing().sentBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            isOwner(existing().studentId) &&
+            incoming().isRead == true &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['isRead', 'updatedAt'])
+          ) ||
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['deliveryStatus', 'isRead', 'subject', 'message', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(notificationId) && isAdmin();
+    }
+
+    // 8. Library settings (readable by signed-in users, managed by admins)
+    match /librarySettings/{settingId} {
+      allow get: if isValidId(settingId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(settingId) &&
+        isAdmin() &&
+        isValidLibrarySettings(incoming()) &&
+        incoming().keys().hasAll(['libraryName', 'paymentReceiverId', 'paymentPayeeName', 'currencyCode', 'defaultLoanDays', 'defaultDailyFine', 'updatedAt']) &&
+        incoming().keys().hasOnly(['libraryName', 'paymentReceiverId', 'paymentPayeeName', 'currencyCode', 'defaultLoanDays', 'defaultDailyFine', 'updatedAt']) &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(settingId) &&
+        isAdmin() &&
+        isValidLibrarySettings(incoming()) &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['libraryName', 'paymentReceiverId', 'paymentPayeeName', 'currencyCode', 'defaultLoanDays', 'defaultDailyFine', 'updatedAt']);
+      allow delete: if false;
+    }
+  }
+}
