@@ -68,7 +68,21 @@ function mapDocs<T extends { id: string }>(
 export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
-  const [portalIntent, setPortalIntent] = useState<'student' | 'admin'>('student');
+  const [portalIntent, setPortalIntent] = useState<'student' | 'admin'>(() => {
+    try {
+      return sessionStorage.getItem('smart_library_portal') === 'admin' ? 'admin' : 'student';
+    } catch {
+      return 'student';
+    }
+  });
+  const updatePortalIntent = useCallback((portal: 'student' | 'admin') => {
+    setPortalIntent(portal);
+    try {
+      sessionStorage.setItem('smart_library_portal', portal);
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
   const [isAdminUser, setIsAdminUser] = useState(false);
   const [studentProfile, setStudentProfile] = useState<StudentRecord | null>(null);
   const [loadingRole, setLoadingRole] = useState(false);
@@ -146,7 +160,14 @@ export default function App() {
       const booksSnap = await getDocs(query(collection(db, 'books'), orderBy('title'), limit(200)));
       setBooks(mapDocs<BookRecord>(booksSnap));
 
-      if (adminFlag && targetPortal === 'admin') {
+      const effectivePortal: 'student' | 'admin' =
+        adminFlag && !currentStudent ? 'admin' : targetPortal;
+
+      if (effectivePortal !== targetPortal) {
+        updatePortalIntent(effectivePortal);
+      }
+
+      if (adminFlag && effectivePortal === 'admin') {
         const [stuList, issList, retList, payList, notifList] = await Promise.all([
           getDocs(query(collection(db, 'students'), limit(200))),
           getDocs(query(collection(db, 'bookIssues'), orderBy('createdAt', 'desc'), limit(250))),
@@ -189,7 +210,7 @@ export default function App() {
     } finally {
       setLoadingRole(false);
     }
-  }, []);
+  }, [updatePortalIntent]);
 
   useEffect(() => {
     if (!authReady) return;
@@ -213,7 +234,7 @@ export default function App() {
   }, [user, portalIntent, loadRoleAndData]);
 
   const handleGoogleSignIn = async (portal: 'student' | 'admin') => {
-    setPortalIntent(portal);
+    updatePortalIntent(portal);
     setBusyAuth(true);
     setAuthToast(null);
     try {
@@ -231,7 +252,7 @@ export default function App() {
     password: string,
     phoneNumber?: string
   ) => {
-    setPortalIntent(portal);
+    updatePortalIntent(portal);
     setBusyAuth(true);
     setAuthToast(null);
     try {
@@ -272,7 +293,7 @@ export default function App() {
       showAuthToast('error', err);
       return;
     }
-    setPortalIntent('student');
+    updatePortalIntent('student');
     setBusyAuth(true);
     setAuthToast(null);
     try {
@@ -368,7 +389,7 @@ export default function App() {
           toast={authToast}
           onDismissToast={() => setAuthToast(null)}
           onPortalChange={(portal) => {
-            setPortalIntent(portal);
+            updatePortalIntent(portal);
             setAuthToast(null);
           }}
           onScannedCardPrefill={setScannedCardPrefill}
@@ -392,7 +413,7 @@ export default function App() {
             settings={settings}
             onRefresh={handleRefresh}
             onSettingsUpdated={setSettings}
-            onOpenStudentPreview={() => setPortalIntent('student')}
+            onOpenStudentPreview={() => updatePortalIntent('student')}
             onSignOut={handleSignOut}
           />
         ) : (
@@ -405,7 +426,7 @@ export default function App() {
             busy={busyAuth}
             toast={authToast}
             onDismissToast={() => setAuthToast(null)}
-            onPortalChange={(portal) => setPortalIntent(portal)}
+            onPortalChange={(portal) => updatePortalIntent(portal)}
             onScannedCardPrefill={setScannedCardPrefill}
             onGoogleSignIn={handleGoogleSignIn}
             onEmailSignIn={handleEmailSignIn}
@@ -424,13 +445,14 @@ export default function App() {
           busy={busyAuth}
           toast={authToast}
           onDismissToast={() => setAuthToast(null)}
-          onPortalChange={(portal) => setPortalIntent(portal)}
+          onPortalChange={(portal) => updatePortalIntent(portal)}
           onScannedCardPrefill={setScannedCardPrefill}
           onGoogleSignIn={handleGoogleSignIn}
           onEmailSignIn={handleEmailSignIn}
           onStudentEmailRegister={handleStudentEmailRegister}
           onCompleteStudentProfile={handleCompleteStudentProfile}
           onSignOut={handleSignOut}
+          isAdminUser={isAdminUser}
         />
       ) : (
         <StudentPortal
@@ -441,7 +463,7 @@ export default function App() {
           notifications={notifications}
           settings={settings}
           isAdminViewing={isAdminUser}
-          onSwitchToAdmin={isAdminUser ? () => setPortalIntent('admin') : undefined}
+          onSwitchToAdmin={isAdminUser ? () => updatePortalIntent('admin') : undefined}
           onStudentUpdated={setStudentProfile}
           onDataRefresh={handleRefresh}
           onSignOut={handleSignOut}

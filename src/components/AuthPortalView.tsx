@@ -10,6 +10,7 @@ import {
 import { CameraScannerModal } from './CameraScannerModal';
 import { ToastBanner, type ToastMessage } from './ToastBanner';
 import { BarcodeDisplay } from './BarcodeDisplay';
+import { DEPARTMENT_SUGGESTIONS, FIELD_LIMITS } from '../lib/validation';
 
 const HERO_IMAGE_PATH = '/src/assets/images/library_hero_login_1798045724797.jpg';
 
@@ -44,20 +45,8 @@ interface AuthPortalViewProps {
     libraryCardNumber: string;
   }) => Promise<void>;
   onSignOut: () => Promise<void>;
+  isAdminUser?: boolean;
 }
-
-const DEPARTMENTS = [
-  'Computer Science & Engineering',
-  'Information Science & Engineering',
-  'Electronics & Communication',
-  'Electrical & Electronics',
-  'Mechanical Engineering',
-  'Civil Engineering',
-  'Artificial Intelligence & ML',
-  'Mathematics',
-  'Physics',
-  'Management Studies',
-];
 
 export function AuthPortalView({
   mode,
@@ -75,8 +64,10 @@ export function AuthPortalView({
   onStudentEmailRegister,
   onCompleteStudentProfile,
   onSignOut,
+  isAdminUser = false,
 }: AuthPortalViewProps) {
   const [authTab, setAuthTab] = useState<'login' | 'register'>('login');
+  const [showEmailForm, setShowEmailForm] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
 
   // Student / Admin Login fields
@@ -90,7 +81,7 @@ export function AuthPortalView({
   const [studentPassword, setStudentPassword] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
   const [usn, setUsn] = useState('');
-  const [department, setDepartment] = useState(DEPARTMENTS[0]);
+  const [department, setDepartment] = useState('');
   const [libraryCardNumber, setLibraryCardNumber] = useState(
     scannedCardPrefill || `LIB-${Math.floor(100000 + Math.random() * 900000)}`
   );
@@ -145,13 +136,24 @@ export function AuthPortalView({
                 Link your USN, department, phone number, and library card to activate your borrowing account.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => void onSignOut()}
-              className="text-sm font-medium text-slate-600 hover:text-slate-900 whitespace-nowrap shrink-0"
-            >
-              Sign out
-            </button>
+            <div className="flex items-center gap-3 shrink-0">
+              {isAdminUser && (
+                <button
+                  type="button"
+                  onClick={() => onPortalChange('admin')}
+                  className="px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                >
+                  Open Admin Portal
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => void onSignOut()}
+                className="text-sm font-medium text-slate-600 hover:text-slate-900 whitespace-nowrap shrink-0"
+              >
+                Sign out
+              </button>
+            </div>
           </div>
 
           <form
@@ -231,18 +233,23 @@ export function AuthPortalView({
                 <label htmlFor="complete-dept" className="block text-xs font-medium text-slate-700 mb-1.5">
                   Department
                 </label>
-                <select
+                <input
                   id="complete-dept"
+                  type="text"
+                  required
+                  list="complete-dept-options"
+                  minLength={FIELD_LIMITS.department.min}
+                  maxLength={FIELD_LIMITS.department.max}
                   value={department}
                   onChange={(e) => setDepartment(e.target.value)}
+                  placeholder="Enter your department"
                   className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                >
-                  {DEPARTMENTS.map((dept) => (
-                    <option key={dept} value={dept}>
-                      {dept}
-                    </option>
+                />
+                <datalist id="complete-dept-options">
+                  {DEPARTMENT_SUGGESTIONS.map((dept) => (
+                    <option key={dept} value={dept} />
                   ))}
-                </select>
+                </datalist>
               </div>
               <div>
                 <label htmlFor="complete-card" className="block text-xs font-medium text-slate-700 mb-1.5">
@@ -506,11 +513,25 @@ export function AuthPortalView({
                   <div className="w-full border-t border-slate-200" />
                 </div>
                 <div className="relative flex justify-center text-xs">
-                  <span className="px-2 bg-white text-slate-500">Or use email credentials</span>
+                  <button
+                    type="button"
+                    onClick={() => setShowEmailForm((prev) => !prev)}
+                    className="px-2.5 py-0.5 bg-white text-slate-600 hover:text-blue-700 font-medium transition-colors"
+                  >
+                    {showEmailForm ? 'Hide email & password form' : 'Use email & password instead'}
+                  </button>
                 </div>
               </div>
 
-              {initialPortal === 'student' && (
+              {!showEmailForm && (
+                <p className="text-xs text-center text-slate-500 leading-relaxed">
+                  {initialPortal === 'admin'
+                    ? 'Sign in with your authorized Google account to open the Admin Portal immediately.'
+                    : 'Sign in with Google to access available books, your library card, borrowing history, and charges.'}
+                </p>
+              )}
+
+              {showEmailForm && initialPortal === 'student' && (
                 <div className="flex gap-4 border-b border-slate-200 text-sm">
                   <button
                     type="button"
@@ -537,7 +558,7 @@ export function AuthPortalView({
                 </div>
               )}
 
-              {initialPortal === 'admin' ? (
+              {showEmailForm && (initialPortal === 'admin' ? (
                 <form
                   className="space-y-3.5"
                   onSubmit={(e) => {
@@ -749,18 +770,23 @@ export function AuthPortalView({
                       <label htmlFor="reg-dept" className="block text-xs font-medium text-slate-700 mb-1">
                         Department
                       </label>
-                      <select
+                      <input
                         id="reg-dept"
+                        type="text"
+                        required
+                        list="reg-dept-options"
+                        minLength={FIELD_LIMITS.department.min}
+                        maxLength={FIELD_LIMITS.department.max}
                         value={department}
                         onChange={(e) => setDepartment(e.target.value)}
+                        placeholder="Enter your department"
                         className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                      >
-                        {DEPARTMENTS.map((dept) => (
-                          <option key={dept} value={dept}>
-                            {dept}
-                          </option>
+                      />
+                      <datalist id="reg-dept-options">
+                        {DEPARTMENT_SUGGESTIONS.map((dept) => (
+                          <option key={dept} value={dept} />
                         ))}
-                      </select>
+                      </datalist>
                     </div>
                   </div>
                   <div>
@@ -795,7 +821,7 @@ export function AuthPortalView({
                     Register Student Account
                   </button>
                 </form>
-              )}
+              ))}
             </div>
           </div>
         </div>

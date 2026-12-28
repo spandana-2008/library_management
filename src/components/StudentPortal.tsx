@@ -27,7 +27,7 @@ import {
   formatDateTime,
   getDaysUntil,
 } from '../lib/format';
-import { validateStudentInput } from '../lib/validation';
+import { DEPARTMENT_SUGGESTIONS, FIELD_LIMITS, validateStudentInput } from '../lib/validation';
 import type {
   BookIssueRecord,
   BookRecord,
@@ -56,19 +56,6 @@ interface StudentPortalProps {
   onDataRefresh: () => Promise<void>;
   onSignOut: () => Promise<void>;
 }
-
-const DEPARTMENTS = [
-  'Computer Science & Engineering',
-  'Information Science & Engineering',
-  'Electronics & Communication',
-  'Electrical & Electronics',
-  'Mechanical Engineering',
-  'Civil Engineering',
-  'Artificial Intelligence & ML',
-  'Mathematics',
-  'Physics',
-  'Management Studies',
-];
 
 export function StudentPortal({
   student,
@@ -1054,18 +1041,23 @@ export function StudentPortal({
                     <label htmlFor="prof-dept" className="block text-xs font-medium text-slate-700 mb-1.5">
                       Department
                     </label>
-                    <select
+                    <input
                       id="prof-dept"
+                      type="text"
+                      required
+                      list="prof-dept-options"
+                      minLength={FIELD_LIMITS.department.min}
+                      maxLength={FIELD_LIMITS.department.max}
                       value={profileDept}
                       onChange={(e) => setProfileDept(e.target.value)}
+                      placeholder="Enter your department"
                       className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                    >
-                      {DEPARTMENTS.map((d) => (
-                        <option key={d} value={d}>
-                          {d}
-                        </option>
+                    />
+                    <datalist id="prof-dept-options">
+                      {DEPARTMENT_SUGGESTIONS.map((d) => (
+                        <option key={d} value={d} />
                       ))}
-                    </select>
+                    </datalist>
                   </div>
                   <div>
                     <label htmlFor="prof-card" className="block text-xs font-medium text-slate-700 mb-1.5">

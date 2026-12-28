@@ -25,6 +25,19 @@ export const FIELD_LIMITS = {
   message: { min: 1, max: 1000 },
 } as const;
 
+export const DEPARTMENT_SUGGESTIONS = [
+  'Computer Science & Engineering',
+  'Information Science & Engineering',
+  'Electronics & Communication',
+  'Electrical & Electronics',
+  'Mechanical Engineering',
+  'Civil Engineering',
+  'Artificial Intelligence & ML',
+  'Mathematics',
+  'Physics',
+  'Management Studies',
+] as const;
+
 export function validateStudentInput(input: {
   studentName: string;
   email: string;

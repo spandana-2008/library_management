@@ -9,7 +9,7 @@ import {
   formatDate,
   getDaysUntil,
 } from '../../lib/format';
-import { FIELD_LIMITS, sanitizeIdSegment } from '../../lib/validation';
+import { DEPARTMENT_SUGGESTIONS, FIELD_LIMITS, sanitizeIdSegment } from '../../lib/validation';
 import type {
   BookIssueRecord,
   BookRecord,
@@ -47,6 +47,7 @@ export function AdminCirculationSection({
   const [studentNameInput, setStudentNameInput] = useState('');
   const [studentPhoneInput, setStudentPhoneInput] = useState('');
   const [studentEmailInput, setStudentEmailInput] = useState('');
+  const [studentDepartmentInput, setStudentDepartmentInput] = useState('');
 
   const [selectedBookId, setSelectedBookId] = useState('');
   const [bookCodeInput, setBookCodeInput] = useState('');
@@ -87,6 +88,7 @@ export function AdminCirculationSection({
     setStudentNameInput(student.studentName);
     setStudentPhoneInput(student.phoneNumber);
     setStudentEmailInput(student.email);
+    setStudentDepartmentInput(student.department);
     setFormFeedback(null);
   };
 
@@ -139,6 +141,7 @@ export function AdminCirculationSection({
     const nameCleaned = studentNameInput.trim();
     const phoneCleaned = studentPhoneInput.trim();
     const emailInputCleaned = studentEmailInput.trim();
+    const departmentCleaned = studentDepartmentInput.trim();
     const bookCodeCleaned = bookCodeInput.trim();
     const bookTitleCleaned = bookTitleInput.trim();
 
@@ -164,6 +167,13 @@ export function AdminCirculationSection({
     }
     if (emailInputCleaned && !FIELD_LIMITS.email.pattern.test(emailInputCleaned)) {
       setIssueFeedback('error', 'Please enter a valid student email address or leave it blank.');
+      return;
+    }
+    if (
+      departmentCleaned &&
+      (departmentCleaned.length < FIELD_LIMITS.department.min || departmentCleaned.length > FIELD_LIMITS.department.max)
+    ) {
+      setIssueFeedback('error', 'Department must be between 2 and 80 characters.');
       return;
     }
 
@@ -226,13 +236,14 @@ export function AdminCirculationSection({
           ? cardCleaned
           : `USN-${Date.now().toString(36).toUpperCase().slice(-6)}`;
 
+        const resolvedDepartment = departmentCleaned || 'General';
         const newStudentPayload = {
           uid: newStudentId,
           studentName: nameCleaned,
           email: resolvedEmail,
           phoneNumber: phoneCleaned,
           usn: resolvedUsn,
-          department: 'General',
+          department: resolvedDepartment,
           libraryCardNumber: cardCleaned,
           role: 'student' as const,
           createdAt: serverTimestamp(),
@@ -248,7 +259,7 @@ export function AdminCirculationSection({
           email: resolvedEmail,
           phoneNumber: phoneCleaned,
           usn: resolvedUsn,
-          department: 'General',
+          department: resolvedDepartment,
           libraryCardNumber: cardCleaned,
           role: 'student',
           createdAt: null,
@@ -488,6 +499,7 @@ export function AdminCirculationSection({
                     setStudentNameInput('');
                     setStudentPhoneInput('');
                     setStudentEmailInput('');
+                    setStudentDepartmentInput('');
                   }
                 }}
                 className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
@@ -569,6 +581,27 @@ export function AdminCirculationSection({
                 placeholder="student@university.edu"
                 className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
               />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label htmlFor="issue-student-dept" className="block text-xs font-medium text-slate-700 mb-1">
+                Department (Optional for walk-in)
+              </label>
+              <input
+                id="issue-student-dept"
+                type="text"
+                list="issue-dept-options"
+                maxLength={FIELD_LIMITS.department.max}
+                value={studentDepartmentInput}
+                onChange={(e) => setStudentDepartmentInput(e.target.value)}
+                placeholder="Enter student's department"
+                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+              />
+              <datalist id="issue-dept-options">
+                {DEPARTMENT_SUGGESTIONS.map((dept) => (
+                  <option key={dept} value={dept} />
+                ))}
+              </datalist>
             </div>
 
             <div className="sm:col-span-2 pt-2 border-t border-slate-200">

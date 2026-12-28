@@ -93,8 +93,17 @@ export function formatReadableError(error: unknown, fallback = 'Something went w
   if (raw.includes('auth/popup-closed-by-user')) {
     return 'Sign-in window was closed before completing login.';
   }
+  if (raw.includes('auth/popup-blocked')) {
+    return 'Your browser blocked the sign-in popup. Allow popups for this site and click Continue with Google again.';
+  }
+  if (raw.includes('auth/unauthorized-domain')) {
+    return 'This app domain is not authorized yet in Firebase Authentication. Add it under Firebase Console → Authentication → Settings → Authorized domains.';
+  }
+  if (raw.includes('auth/network-request-failed')) {
+    return 'Network error during sign-in. Check your connection and try again.';
+  }
   if (raw.includes('auth/operation-not-allowed')) {
-    return 'This sign-in method is not enabled in the Firebase console yet. Please use Google Sign-In or enable Email/Password authentication in Firebase Authentication.';
+    return 'Email & password sign-in is not enabled in Firebase Authentication yet. Click "Continue with Google" above to sign in immediately.';
   }
   if (raw.includes('auth/invalid-credential') || raw.includes('auth/wrong-password') || raw.includes('auth/user-not-found')) {
     return 'Invalid email or password.';
