@@ -126,31 +126,31 @@ export function AdminPaymentsSection({
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white border border-slate-200 rounded-xl p-5">
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-xs">
           <p className="text-xs font-medium text-slate-500">Total Pending Payments</p>
-          <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900 mt-1.5">
+          <p className="text-3xl font-semibold font-mono tabular-nums text-slate-900 mt-2">
             {formatCurrency(totalPending, settings.currencyCode)}
           </p>
-          <p className="text-xs text-slate-500 mt-1">Unverified or unpaid dues</p>
+          <p className="text-xs text-slate-500 mt-1.5">Unverified or unpaid dues</p>
         </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-5">
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-xs">
           <p className="text-xs font-medium text-slate-500">Awaiting Verification</p>
-          <p className="text-2xl font-semibold font-mono tabular-nums text-blue-700 mt-1.5">
+          <p className="text-3xl font-semibold font-mono tabular-nums text-blue-700 mt-2">
             {awaitingVerificationCount}
           </p>
-          <p className="text-xs text-slate-500 mt-1">Submitted UTR references</p>
+          <p className="text-xs text-slate-500 mt-1.5">Submitted UTR references</p>
         </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-5">
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-xs">
           <p className="text-xs font-medium text-slate-500">Verified &amp; Collected</p>
-          <p className="text-2xl font-semibold font-mono tabular-nums text-emerald-700 mt-1.5">
+          <p className="text-3xl font-semibold font-mono tabular-nums text-emerald-700 mt-2">
             {formatCurrency(totalCollected, settings.currencyCode)}
           </p>
-          <p className="text-xs text-slate-500 mt-1">Confirmed transactions</p>
+          <p className="text-xs text-slate-500 mt-1.5">Confirmed transactions</p>
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <section className="lg:col-span-8 bg-white border border-slate-200 rounded-xl overflow-hidden">
+        <section className="lg:col-span-8 bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-xs">
           <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <h2 className="text-base font-semibold text-slate-900">Payment Records</h2>
             <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto">

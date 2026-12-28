@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BellRing,
   BookOpen,
+  ChevronRight,
   Database,
   LayoutDashboard,
   LogOut,
@@ -16,6 +17,7 @@ import {
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { db, formatReadableError, handleFirestoreError, OperationType } from '../lib/firebase';
 import { computeEffectiveIssueStatus, formatCurrency, formatDate } from '../lib/format';
+import { runAutoReminderCycle } from '../lib/autoReminders';
 import { seedSampleCatalog } from '../lib/seedData';
 import type {
   BookIssueRecord,
@@ -102,6 +104,58 @@ export function AdminPortal({
   const notify = (tone: ToastMessage['tone'], text: string) => {
     setToast({ id: String(Date.now()), tone, text });
   };
+
+  // Automatic due-date reminder dispatcher (2 days before, 1 day before, daily overdue)
+  const autoRunningRef = useRef(false);
+  const sessionSentKeysRef = useRef<Set<string>>(new Set());
+  const issuesRef = useRef(issues);
+  const notificationsRef = useRef(notifications);
+  const settingsRef = useRef(settings);
+
+  issuesRef.current = issues;
+  notificationsRef.current = notifications;
+  settingsRef.current = settings;
+
+  useEffect(() => {
+    let cancelled = false;
+    const executeAutoCheck = async () => {
+      if (autoRunningRef.current || issuesRef.current.length === 0) return;
+      autoRunningRef.current = true;
+      try {
+        const result = await runAutoReminderCycle({
+          adminUid,
+          issues: issuesRef.current,
+          notifications: notificationsRef.current,
+          settings: settingsRef.current,
+          sessionSentKeys: sessionSentKeysRef.current,
+        });
+        if (!cancelled && result.sentCount > 0) {
+          await onRefresh();
+          notify(
+            'success',
+            `Automatically sent ${result.sentCount} due-date reminder${result.sentCount === 1 ? '' : 's'} to students.`
+          );
+        }
+      } finally {
+        autoRunningRef.current = false;
+      }
+    };
+
+    const initialTimer = window.setTimeout(() => {
+      void executeAutoCheck();
+    }, 1500);
+    const intervalId = window.setInterval(() => {
+      void executeAutoCheck();
+    }, 15 * 60 * 1000);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(initialTimer);
+      window.clearInterval(intervalId);
+    };
+    // Trigger once per admin session and on scheduled interval
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [adminUid]);
 
   // KPI metrics required by the prompt
   const totalCopies = useMemo(() => books.reduce((sum, b) => sum + b.totalQuantity, 0), [books]);
@@ -214,37 +268,42 @@ export function AdminPortal({
     setMobileMenuOpen(false);
   };
 
+  const adminInitials = (adminEmail.split('@')[0] || 'AD').slice(0, 2).toUpperCase();
+
   return (
-    <div className="min-h-screen bg-[#F4F6F9] flex">
+    <div className="min-h-screen bg-[#F6F8FC] flex">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-60 lg:shrink-0 bg-white border-r border-slate-200 sticky top-0 h-screen">
-        <div className="h-16 px-5 border-b border-slate-200 flex items-center gap-2.5">
-          <BookOpen className="w-5 h-5 text-blue-700 shrink-0" />
+      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 bg-white border-r border-slate-200/80 sticky top-0 h-screen">
+        <div className="h-16 px-5 border-b border-slate-200/80 flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-lg bg-[#0F2557] text-white flex items-center justify-center shrink-0">
+            <BookOpen className="w-4 h-4" />
+          </div>
           <span className="text-base font-semibold tracking-tight text-slate-900 whitespace-nowrap">
             Smart Library
           </span>
         </div>
 
-        <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
+        <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = section === item.key;
+            const pendingReviews = payments.filter((p) => p.status === 'verification_submitted').length;
             return (
               <button
                 key={item.key}
                 type="button"
                 onClick={() => selectSection(item.key)}
-                className={`w-full flex items-center gap-2.5 px-3 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+                className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-sm font-medium rounded-xl transition-colors whitespace-nowrap ${
                   active
-                    ? 'bg-blue-50 text-blue-700'
+                    ? 'bg-blue-50 text-blue-800'
                     : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
                 }`}
               >
-                <Icon className="w-4 h-4 shrink-0" />
+                <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-blue-700' : 'text-slate-400'}`} />
                 {item.label}
-                {item.key === 'payments' && payments.filter((p) => p.status === 'verification_submitted').length > 0 && (
-                  <span className="ml-auto font-mono text-xs text-blue-700">
-                    {payments.filter((p) => p.status === 'verification_submitted').length}
+                {item.key === 'payments' && pendingReviews > 0 && (
+                  <span className="ml-auto font-mono text-xs font-semibold text-blue-700 tabular-nums">
+                    {pendingReviews}
                   </span>
                 )}
               </button>
@@ -252,16 +311,21 @@ export function AdminPortal({
           })}
         </nav>
 
-        <div className="p-3 border-t border-slate-200 space-y-2">
-          <div className="px-3 py-1.5">
-            <p className="text-xs font-medium text-slate-900 truncate">Administrator</p>
-            <p className="text-xs text-slate-500 truncate">{adminEmail}</p>
+        <div className="p-3.5 border-t border-slate-200/80 space-y-2">
+          <div className="flex items-center gap-2.5 px-2.5 py-2">
+            <div className="w-8 h-8 rounded-lg bg-[#0F2557] text-white text-xs font-semibold flex items-center justify-center shrink-0">
+              {adminInitials}
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-slate-900 truncate">Administrator</p>
+              <p className="text-xs text-slate-500 truncate">{adminEmail}</p>
+            </div>
           </div>
           {onOpenStudentPreview && (
             <button
               type="button"
               onClick={onOpenStudentPreview}
-              className="w-full px-3 py-2 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 rounded-lg transition-colors text-left"
+              className="w-full px-3 py-2 text-xs font-medium text-slate-700 bg-slate-100/80 hover:bg-slate-200/70 rounded-lg transition-colors text-left"
             >
               View Student Portal
             </button>
@@ -269,7 +333,7 @@ export function AdminPortal({
           <button
             type="button"
             onClick={() => void onSignOut()}
-            className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 rounded-lg transition-colors"
+            className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100/70 rounded-lg transition-colors"
           >
             <LogOut className="w-3.5 h-3.5" />
             Sign Out
@@ -282,9 +346,11 @@ export function AdminPortal({
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div className="fixed inset-0 bg-slate-900/50" onClick={() => setMobileMenuOpen(false)} />
           <aside className="relative w-64 max-w-[80vw] bg-white h-full border-r border-slate-200 flex flex-col">
-            <div className="h-16 px-4 border-b border-slate-200 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <BookOpen className="w-5 h-5 text-blue-700" />
+            <div className="h-16 px-4 border-b border-slate-200/80 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-[#0F2557] text-white flex items-center justify-center shrink-0">
+                  <BookOpen className="w-4 h-4" />
+                </div>
                 <span className="text-base font-semibold text-slate-900">Smart Library</span>
               </div>
               <button
@@ -332,7 +398,7 @@ export function AdminPortal({
 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="sticky top-0 z-30 h-16 bg-white border-b border-slate-200 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
+        <header className="sticky top-0 z-30 h-16 bg-white/95 backdrop-blur-sm border-b border-slate-200/80 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -390,20 +456,77 @@ export function AdminPortal({
                 )}
               </div>
 
-              {/* All 7 Required Admin Metrics */}
-              <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-4">
+              {/* Primary 4-column circulation & catalog KPIs */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 {[
-                  { label: 'Registered Students', value: students.length },
-                  { label: 'Total Books', value: totalCopies },
-                  { label: 'Available Books', value: availableCopies },
-                  { label: 'Issued Books', value: issuedCount },
-                  { label: 'Returned Books', value: returnedCount },
-                  { label: 'Overdue Books', value: overdueCount },
-                  { label: 'Pending Payments', value: formatCurrency(totalPendingPayments, settings.currencyCode) },
+                  {
+                    label: 'Total Books',
+                    value: totalCopies,
+                    note: `${books.length} unique title${books.length === 1 ? '' : 's'}`,
+                    tone: 'text-slate-900',
+                  },
+                  {
+                    label: 'Available Books',
+                    value: availableCopies,
+                    note: 'Ready to issue',
+                    tone: 'text-emerald-700',
+                  },
+                  {
+                    label: 'Issued Books',
+                    value: issuedCount,
+                    note: 'Currently borrowed',
+                    tone: 'text-blue-700',
+                  },
+                  {
+                    label: 'Overdue Books',
+                    value: overdueCount,
+                    note: overdueCount > 0 ? 'Needs follow-up' : 'All loans on time',
+                    tone: overdueCount > 0 ? 'text-red-700' : 'text-slate-900',
+                  },
                 ].map((metric) => (
-                  <div key={metric.label} className="bg-white border border-slate-200 rounded-xl p-4">
+                  <div
+                    key={metric.label}
+                    className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-xs"
+                  >
                     <p className="text-xs font-medium text-slate-500">{metric.label}</p>
-                    <p className="text-xl font-semibold font-mono tabular-nums text-slate-900 mt-2 truncate">
+                    <p className={`text-3xl font-semibold font-mono tabular-nums mt-2.5 ${metric.tone}`}>
+                      {metric.value}
+                    </p>
+                    <p className="text-xs text-slate-500 mt-1.5">{metric.note}</p>
+                  </div>
+                ))}
+              </div>
+
+              {/* Secondary 3-column summary strip */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                {[
+                  {
+                    label: 'Registered Students',
+                    value: students.length,
+                    note: 'Active library card holders',
+                  },
+                  {
+                    label: 'Returned Books',
+                    value: returnedCount,
+                    note: 'Completed check-ins',
+                  },
+                  {
+                    label: 'Pending Payments',
+                    value: formatCurrency(totalPendingPayments, settings.currencyCode),
+                    note: `${payments.filter((p) => p.status !== 'completed').length} open charge${
+                      payments.filter((p) => p.status !== 'completed').length === 1 ? '' : 's'
+                    }`,
+                  },
+                ].map((metric) => (
+                  <div
+                    key={metric.label}
+                    className="bg-white border border-slate-200/90 rounded-2xl px-5 py-4 flex items-center justify-between gap-4 shadow-xs"
+                  >
+                    <div>
+                      <p className="text-xs font-medium text-slate-500">{metric.label}</p>
+                      <p className="text-xs text-slate-400 mt-0.5">{metric.note}</p>
+                    </div>
+                    <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900 shrink-0">
                       {metric.value}
                     </p>
                   </div>
@@ -439,7 +562,7 @@ export function AdminPortal({
               )}
 
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                <section className="lg:col-span-7 bg-white border border-slate-200 rounded-xl overflow-hidden">
+                <section className="lg:col-span-7 bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-xs">
                   <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
                     <h2 className="text-base font-semibold text-slate-900">Recent Circulation Activity</h2>
                     <button
@@ -491,43 +614,55 @@ export function AdminPortal({
                   )}
                 </section>
 
-                <section className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-5 space-y-4">
-                  <h2 className="text-base font-semibold text-slate-900">Quick Operations</h2>
-                  <div className="grid grid-cols-1 gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => selectSection('circulation')}
-                      className="flex items-center justify-between px-4 py-3 text-left text-sm bg-slate-50 hover:bg-blue-50 border border-slate-200 rounded-lg transition-colors"
-                    >
-                      <span className="font-medium text-slate-900">Scan Card &amp; Issue Book</span>
-                      <span className="text-xs text-blue-700 font-medium">Open desk</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => selectSection('catalog')}
-                      className="flex items-center justify-between px-4 py-3 text-left text-sm bg-slate-50 hover:bg-blue-50 border border-slate-200 rounded-lg transition-colors"
-                    >
-                      <span className="font-medium text-slate-900">Add or Edit Catalog Books</span>
-                      <span className="text-xs text-slate-500 font-mono">{books.length} titles</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => selectSection('payments')}
-                      className="flex items-center justify-between px-4 py-3 text-left text-sm bg-slate-50 hover:bg-blue-50 border border-slate-200 rounded-lg transition-colors"
-                    >
-                      <span className="font-medium text-slate-900">Verify Pending Payments</span>
-                      <span className="text-xs text-slate-500 font-mono">
-                        {payments.filter((p) => p.status === 'verification_submitted').length} in review
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => selectSection('reminders')}
-                      className="flex items-center justify-between px-4 py-3 text-left text-sm bg-slate-50 hover:bg-blue-50 border border-slate-200 rounded-lg transition-colors"
-                    >
-                      <span className="font-medium text-slate-900">Send Due-Date Reminders</span>
-                      <span className="text-xs text-slate-500 font-mono">{overdueCount} overdue</span>
-                    </button>
+                <section className="lg:col-span-5 bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-xs">
+                  <div className="px-5 py-4 border-b border-slate-200/80">
+                    <h2 className="text-base font-semibold text-slate-900">Quick Operations</h2>
+                    <p className="text-xs text-slate-500 mt-0.5">Common daily library tasks</p>
+                  </div>
+                  <div className="divide-y divide-slate-100">
+                    {[
+                      {
+                        label: 'Scan Card & Issue Book',
+                        sub: 'Open circulation desk',
+                        meta: 'Issue / Return',
+                        target: 'circulation' as const,
+                      },
+                      {
+                        label: 'Add or Scan Catalog Books',
+                        sub: 'Barcode ISBN auto-fill supported',
+                        meta: `${books.length} titles`,
+                        target: 'catalog' as const,
+                      },
+                      {
+                        label: 'Verify Pending Payments',
+                        sub: 'Review student UTR receipts',
+                        meta: `${payments.filter((p) => p.status === 'verification_submitted').length} in review`,
+                        target: 'payments' as const,
+                      },
+                      {
+                        label: 'Send Due-Date Reminders',
+                        sub: '2-day, 1-day & overdue alerts',
+                        meta: `${overdueCount} overdue`,
+                        target: 'reminders' as const,
+                      },
+                    ].map((action) => (
+                      <button
+                        key={action.label}
+                        type="button"
+                        onClick={() => selectSection(action.target)}
+                        className="w-full flex items-center justify-between gap-4 px-5 py-4 text-left hover:bg-blue-50/40 transition-colors group"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-slate-900 group-hover:text-blue-800 transition-colors">
+                            {action.label}
+                          </p>
+                          <p className="text-xs text-slate-500 mt-0.5">
+                            {action.sub} · <span className="font-mono">{action.meta}</span>
+                          </p>
+                        </div>
+                        <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-blue-700 shrink-0 transition-colors" />
+                      </button>
+                    ))}
                   </div>
                 </section>
               </div>
@@ -580,7 +715,7 @@ export function AdminPortal({
                 </div>
               </div>
 
-              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+              <div className="bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-xs">
                 {filteredStudents.length === 0 ? (
                   <div className="px-6 py-12 text-center text-sm text-slate-500">
                     No registered students found. Students appear here after signing in and completing registration.
@@ -602,12 +737,19 @@ export function AdminPortal({
                             (i) => i.studentId === s.id && computeEffectiveIssueStatus(i) !== 'returned'
                           ).length;
                           return (
-                            <tr key={s.id} className="hover:bg-slate-50/70">
+                            <tr key={s.id} className="hover:bg-slate-50/70 transition-colors">
                               <td className="py-3.5 px-5">
-                                <p className="font-medium text-slate-900">{s.studentName}</p>
-                                <p className="text-xs text-slate-500 mt-0.5">
-                                  {s.email} · <span className="font-mono">{s.phoneNumber}</span>
-                                </p>
+                                <div className="flex items-center gap-3">
+                                  <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-700 text-xs font-semibold flex items-center justify-center shrink-0">
+                                    {s.studentName.slice(0, 2).toUpperCase()}
+                                  </div>
+                                  <div className="min-w-0">
+                                    <p className="font-medium text-slate-900 truncate">{s.studentName}</p>
+                                    <p className="text-xs text-slate-500 mt-0.5 truncate">
+                                      {s.email} · <span className="font-mono">{s.phoneNumber}</span>
+                                    </p>
+                                  </div>
+                                </div>
                               </td>
                               <td className="py-3.5 px-4">
                                 <p className="font-mono text-xs text-slate-900">{s.usn}</p>
@@ -616,7 +758,7 @@ export function AdminPortal({
                               <td className="py-3.5 px-4">
                                 <BarcodeDisplay value={s.libraryCardNumber} height={28} width={1.2} />
                               </td>
-                              <td className="py-3.5 px-5 text-right font-mono tabular-nums text-slate-900">
+                              <td className="py-3.5 px-5 text-right font-mono tabular-nums font-medium text-slate-900">
                                 {activeLoans}
                               </td>
                             </tr>
@@ -666,7 +808,7 @@ export function AdminPortal({
 
               <form
                 onSubmit={(e) => void handleSaveSettings(e)}
-                className="bg-white border border-slate-200 rounded-xl p-6 space-y-4"
+                className="bg-white border border-slate-200/90 rounded-2xl p-6 sm:p-8 space-y-5 shadow-xs"
               >
                 <div>
                   <label htmlFor="set-lib-name" className="block text-xs font-medium text-slate-700 mb-1">

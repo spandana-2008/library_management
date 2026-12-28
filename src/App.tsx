@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
+  RecaptchaVerifier,
   signInWithEmailAndPassword,
+  signInWithPhoneNumber,
   signInWithPopup,
   signOut,
+  type ConfirmationResult,
   type User,
 } from 'firebase/auth';
 import {
@@ -31,6 +34,7 @@ import {
   formatReadableError,
   googleProvider,
   handleFirestoreError,
+  normalizePhoneToE164,
   OperationType,
   testConnection,
 } from './lib/firebase';
@@ -89,6 +93,9 @@ export default function App() {
   const [busyAuth, setBusyAuth] = useState(false);
   const [authToast, setAuthToast] = useState<ToastMessage | null>(null);
   const [scannedCardPrefill, setScannedCardPrefill] = useState('');
+  const [phoneOtpSentTo, setPhoneOtpSentTo] = useState('');
+  const confirmationRef = useRef<ConfirmationResult | null>(null);
+  const recaptchaRef = useRef<RecaptchaVerifier | null>(null);
 
   // Shared domain data loaded after auth + role verification
   const [settings, setSettings] = useState<LibrarySettingsRecord>(DEFAULT_SETTINGS);
@@ -142,9 +149,10 @@ export default function App() {
         // Keep defaults
       }
 
-      // Load student record for this uid (if any)
+      // Load student record for this uid (verified email OR verified phone number)
+      const isStudentVerified = Boolean(activeUser.emailVerified || activeUser.phoneNumber);
       let currentStudent: StudentRecord | null = null;
-      if (activeUser.emailVerified) {
+      if (isStudentVerified) {
         try {
           const stuSnap = await getDoc(doc(db, 'students', uid));
           if (stuSnap.exists()) {
@@ -180,7 +188,7 @@ export default function App() {
         setReturns(mapDocs<BookReturnRecord>(retList));
         setPayments(mapDocs<PaymentRecord>(payList));
         setNotifications(mapDocs<NotificationRecord>(notifList));
-      } else if (currentStudent && activeUser.emailVerified) {
+      } else if (currentStudent && (activeUser.emailVerified || activeUser.phoneNumber)) {
         const [issList, payList, notifList] = await Promise.all([
           getDocs(query(collection(db, 'bookIssues'), where('studentId', '==', uid), limit(150))),
           getDocs(query(collection(db, 'payments'), where('studentId', '==', uid), limit(150))),
@@ -244,6 +252,75 @@ export default function App() {
     } finally {
       setBusyAuth(false);
     }
+  };
+
+  const resetRecaptcha = () => {
+    if (recaptchaRef.current) {
+      try {
+        recaptchaRef.current.clear();
+      } catch {
+        // Ignore cleanup errors
+      }
+      recaptchaRef.current = null;
+    }
+  };
+
+  const handleSendPhoneOtp = async (rawPhone: string) => {
+    const e164 = normalizePhoneToE164(rawPhone);
+    if (!/^\+[1-9]\d{6,14}$/.test(e164)) {
+      showAuthToast('error', 'Please enter a valid mobile number (e.g. 9876543210 or +91 98765 43210).');
+      return;
+    }
+    updatePortalIntent('student');
+    setBusyAuth(true);
+    setAuthToast(null);
+    try {
+      resetRecaptcha();
+      const verifier = new RecaptchaVerifier(auth, 'recaptcha-container', {
+        size: 'invisible',
+      });
+      recaptchaRef.current = verifier;
+      const result = await signInWithPhoneNumber(auth, e164, verifier);
+      confirmationRef.current = result;
+      setPhoneOtpSentTo(e164);
+      showAuthToast('success', `OTP sent to ${e164}. Enter the 6-digit verification code below.`);
+    } catch (error) {
+      resetRecaptcha();
+      showAuthToast('error', formatReadableError(error, 'Could not send OTP to this phone number.'));
+    } finally {
+      setBusyAuth(false);
+    }
+  };
+
+  const handleVerifyPhoneOtp = async (otpCode: string) => {
+    const code = otpCode.trim().replace(/\D/g, '');
+    if (code.length !== 6) {
+      showAuthToast('error', 'Please enter the 6-digit OTP code sent to your phone.');
+      return;
+    }
+    if (!confirmationRef.current) {
+      showAuthToast('error', 'Please request an OTP first.');
+      return;
+    }
+    setBusyAuth(true);
+    setAuthToast(null);
+    try {
+      await confirmationRef.current.confirm(code);
+      confirmationRef.current = null;
+      setPhoneOtpSentTo('');
+      resetRecaptcha();
+    } catch (error) {
+      showAuthToast('error', formatReadableError(error, 'Invalid or expired OTP code.'));
+    } finally {
+      setBusyAuth(false);
+    }
+  };
+
+  const handleResetPhoneOtp = () => {
+    confirmationRef.current = null;
+    setPhoneOtpSentTo('');
+    resetRecaptcha();
+    setAuthToast(null);
   };
 
   const handleEmailSignIn = async (
@@ -383,10 +460,12 @@ export default function App() {
           mode="auth"
           initialPortal={portalIntent}
           userEmail=""
+          userPhone=""
           userDisplayName=""
           scannedCardPrefill={scannedCardPrefill}
           busy={busyAuth}
           toast={authToast}
+          phoneOtpSentTo={phoneOtpSentTo}
           onDismissToast={() => setAuthToast(null)}
           onPortalChange={(portal) => {
             updatePortalIntent(portal);
@@ -394,6 +473,9 @@ export default function App() {
           }}
           onScannedCardPrefill={setScannedCardPrefill}
           onGoogleSignIn={handleGoogleSignIn}
+          onSendPhoneOtp={handleSendPhoneOtp}
+          onVerifyPhoneOtp={handleVerifyPhoneOtp}
+          onResetPhoneOtp={handleResetPhoneOtp}
           onEmailSignIn={handleEmailSignIn}
           onStudentEmailRegister={handleStudentEmailRegister}
           onCompleteStudentProfile={handleCompleteStudentProfile}
@@ -420,15 +502,20 @@ export default function App() {
           <AuthPortalView
             mode="admin_denied"
             initialPortal="admin"
-            userEmail={user.email || ''}
+            userEmail={user.email || user.phoneNumber || ''}
+            userPhone={user.phoneNumber || ''}
             userDisplayName={user.displayName || ''}
             scannedCardPrefill={scannedCardPrefill}
             busy={busyAuth}
             toast={authToast}
+            phoneOtpSentTo=""
             onDismissToast={() => setAuthToast(null)}
             onPortalChange={(portal) => updatePortalIntent(portal)}
             onScannedCardPrefill={setScannedCardPrefill}
             onGoogleSignIn={handleGoogleSignIn}
+            onSendPhoneOtp={handleSendPhoneOtp}
+            onVerifyPhoneOtp={handleVerifyPhoneOtp}
+            onResetPhoneOtp={handleResetPhoneOtp}
             onEmailSignIn={handleEmailSignIn}
             onStudentEmailRegister={handleStudentEmailRegister}
             onCompleteStudentProfile={handleCompleteStudentProfile}
@@ -440,14 +527,19 @@ export default function App() {
           mode="complete_student_profile"
           initialPortal="student"
           userEmail={user.email || ''}
+          userPhone={user.phoneNumber || ''}
           userDisplayName={user.displayName || ''}
           scannedCardPrefill={scannedCardPrefill}
           busy={busyAuth}
           toast={authToast}
+          phoneOtpSentTo=""
           onDismissToast={() => setAuthToast(null)}
           onPortalChange={(portal) => updatePortalIntent(portal)}
           onScannedCardPrefill={setScannedCardPrefill}
           onGoogleSignIn={handleGoogleSignIn}
+          onSendPhoneOtp={handleSendPhoneOtp}
+          onVerifyPhoneOtp={handleVerifyPhoneOtp}
+          onResetPhoneOtp={handleResetPhoneOtp}
           onEmailSignIn={handleEmailSignIn}
           onStudentEmailRegister={handleStudentEmailRegister}
           onCompleteStudentProfile={handleCompleteStudentProfile}

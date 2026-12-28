@@ -32,7 +32,7 @@
           "type": "string",
           "minLength": 3,
           "maxLength": 32,
-          "pattern": "^[A-Za-z0-9\\-]+$"
+          "pattern": "^[A-Za-z0-9&_/\\-]+$"
         },
         "department": {
           "type": "string",
@@ -43,7 +43,7 @@
           "type": "string",
           "minLength": 3,
           "maxLength": 40,
-          "pattern": "^[A-Za-z0-9\\-]+$"
+          "pattern": "^[A-Za-z0-9&_/\\-]+$"
         },
         "role": {
           "type": "string",
@@ -197,7 +197,7 @@
           "type": "string",
           "minLength": 3,
           "maxLength": 40,
-          "pattern": "^[A-Za-z0-9\\-]+$"
+          "pattern": "^[A-Za-z0-9&_/\\-]+$"
         },
         "studentPhoneNumber": {
           "type": "string",
@@ -405,7 +405,7 @@
     },
     "Notification": {
       "title": "Notification",
-      "description": "Due-date reminders, overdue alerts, and payment notices delivered via in-app, email, or SMS.",
+      "description": "Due-date reminders, overdue alerts, and payment notices delivered via in-app, email, SMS, or WhatsApp.",
       "type": "object",
       "properties": {
         "studentId": {
@@ -443,7 +443,7 @@
         },
         "channel": {
           "type": "string",
-          "enum": ["email", "sms", "in_app"]
+          "enum": ["email", "sms", "whatsapp", "in_app"]
         },
         "subject": {
           "type": "string",

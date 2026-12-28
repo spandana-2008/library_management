@@ -150,7 +150,7 @@ export function AdminCirculationSection({
       cardCleaned.length > FIELD_LIMITS.libraryCardNumber.max ||
       !FIELD_LIMITS.libraryCardNumber.pattern.test(cardCleaned)
     ) {
-      setIssueFeedback('error', 'Student Library ID must be 3-40 letters, numbers, or hyphens (e.g. LIB-100245).');
+      setIssueFeedback('error', 'Student Library ID must be 3-40 characters (letters, numbers, hyphens, underscores, slashes, or & — e.g. 025AI&DS19).');
       return;
     }
     if (nameCleaned.length < 1 || nameCleaned.length > FIELD_LIMITS.studentName.max) {
@@ -321,6 +321,38 @@ export function AdminCirculationSection({
       }
 
       await batch.commit();
+
+      // Automatically notify student in their portal inbox about the issued book & due date
+      const notifPhone = (phoneCleaned || student.phoneNumber || '').trim();
+      const notifEmail = (emailInputCleaned || student.email || '').trim();
+      if (notifPhone.length >= 7 && notifPhone.length <= 24 && notifEmail.length >= 3) {
+        try {
+          const chargeText =
+            book.borrowingCharge > 0
+              ? ` Borrowing charge: ${book.borrowingCharge}.`
+              : '';
+          await setDoc(doc(collection(db, 'notifications')), {
+            studentId: student.id,
+            studentName: nameCleaned || student.studentName,
+            studentEmail: notifEmail,
+            studentPhoneNumber: notifPhone,
+            issueId: issueRef.id,
+            bookTitle: book.title,
+            reminderType: 'general',
+            channel: 'in_app',
+            subject: `Book Issued: "${book.title}" due ${formatDate(due)}`.slice(0, 160),
+            message: `Hi ${nameCleaned || student.studentName}, "${book.title}" (${book.bookCode}) has been issued to your card on ${formatDate(now)}. Please return or renew it on or before ${formatDate(due)}.${chargeText} You will receive automatic reminders 2 days and 1 day before the due date.`.slice(0, 1000),
+            deliveryStatus: 'in_app_delivered',
+            isRead: false,
+            sentBy: adminUid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        } catch {
+          // Non-blocking: book issue already succeeded
+        }
+      }
+
       setIssueFeedback(
         'success',
         autoRegistered
@@ -534,7 +566,7 @@ export function AdminCirculationSection({
                     setSelectedStudentId('');
                   }
                 }}
-                placeholder="LIB-100245"
+                placeholder="e.g. 025AI&DS19 or LIB-100245"
                 className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
               />
             </div>
@@ -946,7 +978,7 @@ export function AdminCirculationSection({
             ? 'Scan the barcode or QR code on the student library card.'
             : 'Scan the barcode printed on the back cover or library label of the book.'
         }
-        placeholder={scanMode === 'student' ? 'e.g. LIB-100245' : 'e.g. 9780262046305'}
+        placeholder={scanMode === 'student' ? 'e.g. 025AI&DS19 or LIB-100245' : 'e.g. 9780262046305'}
         onScan={handleScanResult}
         onClose={() => setScanMode(null)}
       />

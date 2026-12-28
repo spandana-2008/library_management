@@ -109,7 +109,7 @@ export interface PaymentRecord {
 }
 
 export type ReminderType = 'due_2_days' | 'due_1_day' | 'overdue' | 'payment_due' | 'general';
-export type ReminderChannel = 'email' | 'sms' | 'in_app';
+export type ReminderChannel = 'email' | 'sms' | 'whatsapp' | 'in_app';
 export type DeliveryStatus = 'sent' | 'pending_config' | 'failed' | 'in_app_delivered';
 
 export interface NotificationRecord {
@@ -144,5 +144,7 @@ export interface LibrarySettingsRecord {
 export interface NotificationConfigStatus {
   emailConfigured: boolean;
   smsConfigured: boolean;
+  whatsappConfigured: boolean;
+  aiConfigured: boolean;
   paymentWebhookConfigured: boolean;
 }

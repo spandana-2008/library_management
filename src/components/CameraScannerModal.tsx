@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Html5Qrcode } from 'html5-qrcode';
+import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
 import { Camera, Keyboard, X } from 'lucide-react';
 
 interface CameraScannerModalProps {
@@ -7,25 +7,49 @@ interface CameraScannerModalProps {
   title: string;
   description: string;
   placeholder?: string;
+  scanMode?: 'any' | 'barcode';
   onScan: (decodedText: string) => void;
   onClose: () => void;
 }
+
+const BOOK_BARCODE_FORMATS: Html5QrcodeSupportedFormats[] = [
+  Html5QrcodeSupportedFormats.EAN_13,
+  Html5QrcodeSupportedFormats.EAN_8,
+  Html5QrcodeSupportedFormats.UPC_A,
+  Html5QrcodeSupportedFormats.UPC_E,
+  Html5QrcodeSupportedFormats.CODE_128,
+  Html5QrcodeSupportedFormats.CODE_39,
+  Html5QrcodeSupportedFormats.CODABAR,
+  Html5QrcodeSupportedFormats.ITF,
+  Html5QrcodeSupportedFormats.QR_CODE,
+];
 
 export function CameraScannerModal({
   open,
   title,
   description,
   placeholder = 'Enter card ID or book barcode manually',
+  scanMode = 'any',
   onScan,
   onClose,
 }: CameraScannerModalProps) {
   const rawId = useId();
   const containerId = `scanner-${rawId.replace(/[^a-zA-Z0-9]/g, '')}`;
   const scannerRef = useRef<Html5Qrcode | null>(null);
+  const onScanRef = useRef(onScan);
+  const onCloseRef = useRef(onClose);
   const [cameraError, setCameraError] = useState<string>('');
   const [cameraActive, setCameraActive] = useState<boolean>(false);
   const [manualValue, setManualValue] = useState<string>('');
   const hasScannedRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    onScanRef.current = onScan;
+  }, [onScan]);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     if (!open) return;
@@ -43,22 +67,37 @@ export function CameraScannerModal({
         return;
       }
       try {
-        instance = new Html5Qrcode(containerId);
+        instance = new Html5Qrcode(containerId, {
+          verbose: false,
+          formatsToSupport: scanMode === 'barcode' ? BOOK_BARCODE_FORMATS : undefined,
+          experimentalFeatures: {
+            useBarCodeDetectorIfSupported: true,
+          },
+        });
         scannerRef.current = instance;
         await instance.start(
           { facingMode: 'environment' },
           {
-            fps: 10,
-            qrbox: { width: 240, height: 180 },
-            aspectRatio: 1.333,
+            fps: scanMode === 'barcode' ? 12 : 10,
+            qrbox: (viewfinderWidth: number, viewfinderHeight: number) => {
+              if (scanMode === 'barcode') {
+                const width = Math.max(180, Math.min(300, Math.floor(viewfinderWidth * 0.84)));
+                const height = Math.max(100, Math.min(150, Math.floor(viewfinderHeight * 0.55)));
+                return { width, height };
+              }
+              const width = Math.max(160, Math.min(250, Math.floor(viewfinderWidth * 0.72)));
+              const height = Math.max(140, Math.min(200, Math.floor(viewfinderHeight * 0.7)));
+              return { width, height };
+            },
+            aspectRatio: scanMode === 'barcode' ? 1.5 : 1.333,
           },
           (decodedText) => {
             if (hasScannedRef.current || cancelled) return;
             hasScannedRef.current = true;
             const cleaned = decodedText.trim();
             if (cleaned) {
-              onScan(cleaned);
-              onClose();
+              onScanRef.current(cleaned);
+              onCloseRef.current();
             }
           },
           () => {
@@ -95,7 +134,7 @@ export function CameraScannerModal({
           });
       }
     };
-  }, [open, containerId, onScan, onClose]);
+  }, [open, containerId, scanMode]);
 
   if (!open) return null;
 

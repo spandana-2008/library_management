@@ -6,9 +6,9 @@ export const FIELD_LIMITS = {
   adminName: { min: 1, max: 120 },
   email: { min: 3, max: 160, pattern: /^[^\s@]+@[^\s@]+\.[^\s@]+$/ },
   phoneNumber: { min: 7, max: 24, pattern: /^[+0-9\s\-()]+$/ },
-  usn: { min: 3, max: 32, pattern: /^[A-Za-z0-9-]+$/ },
+  usn: { min: 3, max: 32, pattern: /^[A-Za-z0-9&/_-]+$/ },
   department: { min: 2, max: 80 },
-  libraryCardNumber: { min: 3, max: 40, pattern: /^[A-Za-z0-9-]+$/ },
+  libraryCardNumber: { min: 3, max: 40, pattern: /^[A-Za-z0-9&/_-]+$/ },
   bookCode: { min: 2, max: 40, pattern: /^[A-Za-z0-9_-]+$/ },
   barcode: { min: 2, max: 64, pattern: /^[A-Za-z0-9_-]+$/ },
   title: { min: 1, max: 180 },
@@ -71,7 +71,7 @@ export function validateStudentInput(input: {
     usn.length > FIELD_LIMITS.usn.max ||
     !FIELD_LIMITS.usn.pattern.test(usn)
   ) {
-    return 'USN must be 3-32 alphanumeric characters or hyphens.';
+    return 'USN must be 3-32 characters (letters, numbers, hyphens, underscores, slashes, or &).';
   }
   if (dept.length < FIELD_LIMITS.department.min || dept.length > FIELD_LIMITS.department.max) {
     return 'Department must be between 2 and 80 characters.';
@@ -81,7 +81,7 @@ export function validateStudentInput(input: {
     card.length > FIELD_LIMITS.libraryCardNumber.max ||
     !FIELD_LIMITS.libraryCardNumber.pattern.test(card)
   ) {
-    return 'Library Card Number must be 3-40 alphanumeric characters or hyphens.';
+    return 'Library Card Number must be 3-40 characters (letters, numbers, hyphens, underscores, slashes, or &).';
   }
   return null;
 }

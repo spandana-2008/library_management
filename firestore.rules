@@ -20,8 +20,16 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isVerified() {
+    function isEmailVerified() {
       return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isPhoneVerified() {
+      return isSignedIn() && request.auth.token.phone_number is string && request.auth.token.phone_number.size() >= 7;
+    }
+
+    function isVerified() {
+      return isEmailVerified() || isPhoneVerified();
     }
 
     function isOwner(uid) {
@@ -33,11 +41,11 @@ service cloud.firestore {
     }
 
     function isBootstrappedAdmin() {
-      return isVerified() && request.auth.token.email == 'spandana.1330@gmail.com';
+      return isEmailVerified() && request.auth.token.email == 'spandana.1330@gmail.com';
     }
 
     function isAdmin() {
-      return isBootstrappedAdmin() || (isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+      return isBootstrappedAdmin() || (isEmailVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
     }
 
     // Validation blueprints (synchronized with firebase-blueprint.json)
@@ -46,9 +54,9 @@ service cloud.firestore {
         data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120 &&
         data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
         data.phoneNumber is string && data.phoneNumber.size() >= 7 && data.phoneNumber.size() <= 24 && data.phoneNumber.matches('^[+0-9\\s\\-()]+$') &&
-        data.usn is string && data.usn.size() >= 3 && data.usn.size() <= 32 && data.usn.matches('^[A-Za-z0-9\\-]+$') &&
+        data.usn is string && data.usn.size() >= 3 && data.usn.size() <= 32 && data.usn.matches('^[A-Za-z0-9&_/\\-]+$') &&
         data.department is string && data.department.size() >= 2 && data.department.size() <= 80 &&
-        data.libraryCardNumber is string && data.libraryCardNumber.size() >= 3 && data.libraryCardNumber.size() <= 40 && data.libraryCardNumber.matches('^[A-Za-z0-9\\-]+$') &&
+        data.libraryCardNumber is string && data.libraryCardNumber.size() >= 3 && data.libraryCardNumber.size() <= 40 && data.libraryCardNumber.matches('^[A-Za-z0-9&_/\\-]+$') &&
         data.role == 'student' &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -86,7 +94,7 @@ service cloud.firestore {
     function isValidBookIssue(data) {
       return data.studentId is string && data.studentId.size() >= 1 && data.studentId.size() <= 128 && data.studentId.matches('^[a-zA-Z0-9_\\-]+$') &&
         data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120 &&
-        data.studentLibraryCardNumber is string && data.studentLibraryCardNumber.size() >= 3 && data.studentLibraryCardNumber.size() <= 40 && data.studentLibraryCardNumber.matches('^[A-Za-z0-9\\-]+$') &&
+        data.studentLibraryCardNumber is string && data.studentLibraryCardNumber.size() >= 3 && data.studentLibraryCardNumber.size() <= 40 && data.studentLibraryCardNumber.matches('^[A-Za-z0-9&_/\\-]+$') &&
         data.studentPhoneNumber is string && data.studentPhoneNumber.size() >= 7 && data.studentPhoneNumber.size() <= 24 &&
         data.studentEmail is string && data.studentEmail.size() >= 3 && data.studentEmail.size() <= 160 &&
         data.bookId is string && data.bookId.size() >= 1 && data.bookId.size() <= 128 && data.bookId.matches('^[a-zA-Z0-9_\\-]+$') &&
@@ -144,7 +152,7 @@ service cloud.firestore {
         (!('issueId' in data) || (data.issueId is string && data.issueId.size() <= 128)) &&
         (!('bookTitle' in data) || (data.bookTitle is string && data.bookTitle.size() <= 180)) &&
         data.reminderType in ['due_2_days', 'due_1_day', 'overdue', 'payment_due', 'general'] &&
-        data.channel in ['email', 'sms', 'in_app'] &&
+        data.channel in ['email', 'sms', 'whatsapp', 'in_app'] &&
         data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 160 &&
         data.message is string && data.message.size() >= 1 && data.message.size() <= 1000 &&
         data.deliveryStatus in ['sent', 'pending_config', 'failed', 'in_app_delivered'] &&

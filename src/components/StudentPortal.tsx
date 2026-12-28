@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -27,6 +27,7 @@ import {
   formatDateTime,
   getDaysUntil,
 } from '../lib/format';
+import { getLocalDateKey } from '../lib/autoReminders';
 import { DEPARTMENT_SUGGESTIONS, FIELD_LIMITS, validateStudentInput } from '../lib/validation';
 import type {
   BookIssueRecord,
@@ -120,6 +121,97 @@ export function StudentPortal({
   const pendingPayments = payments.filter((p) => p.status !== 'completed');
   const outstandingAmount = pendingPayments.reduce((sum, p) => sum + p.amount, 0);
   const unreadNotifications = notifications.filter((n) => !n.isRead);
+
+  // Live due-soon books (due today, tomorrow, or in 2 days)
+  const dueSoonBooks = useMemo(
+    () =>
+      enrichedIssues
+        .filter((i) => i.effectiveStatus === 'issued')
+        .map((i) => ({ issue: i, daysLeft: getDaysUntil(i.dueDate) }))
+        .filter((item) => item.daysLeft >= 0 && item.daysLeft <= 2)
+        .sort((a, b) => a.daysLeft - b.daysLeft),
+    [enrichedIssues]
+  );
+
+  // Browser desktop notification support & automatic alerts
+  const [browserAlertPermission, setBrowserAlertPermission] = useState<
+    NotificationPermission | 'unsupported'
+  >(() => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
+    return window.Notification.permission;
+  });
+
+  const handleEnableBrowserAlerts = async () => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    try {
+      const result = await window.Notification.requestPermission();
+      setBrowserAlertPermission(result);
+      if (result === 'granted') {
+        showToast('success', 'Browser alerts enabled. You will be notified automatically about due dates and new messages.');
+      } else if (result === 'denied') {
+        showToast('info', 'Browser alerts were blocked. You can still view all automatic reminders inside Charges & Alerts.');
+      }
+    } catch {
+      showToast('error', 'Could not request browser notification permission.');
+    }
+  };
+
+  useEffect(() => {
+    if (browserAlertPermission !== 'granted') return;
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+
+    const storageKey = `smartlib_notified_${student.id}`;
+    let seen: string[] = [];
+    try {
+      seen = JSON.parse(localStorage.getItem(storageKey) || '[]') as string[];
+      if (!Array.isArray(seen)) seen = [];
+    } catch {
+      seen = [];
+    }
+    const seenSet = new Set(seen);
+    let updated = false;
+    const todayKey = getLocalDateKey();
+
+    // 1. Trigger for unread Firestore notifications
+    for (const notif of unreadNotifications.slice(0, 3)) {
+      const key = `notif:${notif.id}`;
+      if (seenSet.has(key)) continue;
+      seenSet.add(key);
+      updated = true;
+      try {
+        new window.Notification(notif.subject, {
+          body: notif.message.slice(0, 140),
+        });
+      } catch {
+        // Ignore platform restrictions
+      }
+    }
+
+    // 2. Trigger live due-soon / overdue check even if admin hasn't opened dashboard yet
+    for (const item of dueSoonBooks.slice(0, 2)) {
+      const key = `due:${item.issue.id}:${item.daysLeft}:${todayKey}`;
+      if (seenSet.has(key)) continue;
+      seenSet.add(key);
+      updated = true;
+      const when =
+        item.daysLeft === 0 ? 'today' : item.daysLeft === 1 ? 'tomorrow' : 'in 2 days';
+      try {
+        new window.Notification(`Library Book Due ${when}`, {
+          body: `"${item.issue.bookTitle}" is due on ${formatDate(item.issue.dueDate)}.`,
+        });
+      } catch {
+        // Ignore
+      }
+    }
+
+    if (updated) {
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(Array.from(seenSet).slice(-100)));
+      } catch {
+        // Ignore storage quota errors
+      }
+    }
+  }, [browserAlertPermission, dueSoonBooks, student.id, unreadNotifications]);
 
   const categories = useMemo(() => {
     const set = new Set<string>(['All']);
@@ -300,12 +392,14 @@ export function StudentPortal({
   };
 
   return (
-    <div className="min-h-screen bg-[#F4F6F9] flex flex-col">
+    <div className="min-h-screen bg-[#F6F8FC] flex flex-col">
       {/* Top Bar Contract: single row, clean typography */}
-      <header className="sticky top-0 z-30 bg-white border-b border-slate-200 no-print">
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-sm border-b border-slate-200/80 no-print">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-6">
           <div className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
-            <BookOpen className="w-5 h-5 text-blue-700 shrink-0" />
+            <div className="w-8 h-8 rounded-lg bg-[#0F2557] text-white flex items-center justify-center shrink-0">
+              <BookOpen className="w-4 h-4" />
+            </div>
             <span className="text-base sm:text-lg font-semibold tracking-tight text-slate-900">
               Smart Library
             </span>
@@ -324,9 +418,9 @@ export function StudentPortal({
                 }`}
               >
                 {item.label}
-                {item.key === 'charges' && pendingPayments.length > 0 && (
+                {item.key === 'charges' && (pendingPayments.length > 0 || unreadNotifications.length > 0) && (
                   <span className="ml-1.5 font-mono text-xs text-amber-700">
-                    ({pendingPayments.length})
+                    ({pendingPayments.length + unreadNotifications.length})
                   </span>
                 )}
               </button>
@@ -409,13 +503,59 @@ export function StudentPortal({
           </div>
         )}
 
+        {/* Live Automatic Due-Soon & Unread Alert Banner */}
+        {(dueSoonBooks.length > 0 || unreadNotifications.length > 0) && activeTab !== 'charges' && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 px-5 py-3.5 bg-blue-50/90 border border-blue-200/80 rounded-xl no-print">
+            <div className="flex items-start gap-3">
+              <Bell className="w-5 h-5 text-[#0F2557] mt-0.5 shrink-0" />
+              <div>
+                <p className="text-sm font-semibold text-slate-900">
+                  {dueSoonBooks.length > 0
+                    ? `${dueSoonBooks.length} borrowed book${dueSoonBooks.length === 1 ? '' : 's'} due soon`
+                    : `${unreadNotifications.length} new library notification${unreadNotifications.length === 1 ? '' : 's'}`}
+                </p>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  {dueSoonBooks.length > 0
+                    ? `"${dueSoonBooks[0].issue.bookTitle}" is due ${
+                        dueSoonBooks[0].daysLeft === 0
+                          ? 'today'
+                          : dueSoonBooks[0].daysLeft === 1
+                          ? 'tomorrow'
+                          : 'in 2 days'
+                      } (${formatDate(dueSoonBooks[0].issue.dueDate)}).`
+                    : unreadNotifications[0]?.subject}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {browserAlertPermission === 'default' && (
+                <button
+                  type="button"
+                  onClick={() => void handleEnableBrowserAlerts()}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-[#0F2557] bg-white border border-blue-200 hover:bg-blue-100/60 rounded-lg transition-colors whitespace-nowrap"
+                >
+                  Enable Alerts
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setActiveTab('charges')}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-[#0F2557] hover:bg-[#193575] rounded-lg transition-colors whitespace-nowrap"
+              >
+                View Alerts
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* TAB: DASHBOARD */}
         {activeTab === 'dashboard' && (
           <div className="space-y-6">
             <section className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
               <div>
                 <p className="text-xs font-medium text-slate-500">
-                  Student Portal · {student.department} · Card <span className="font-mono">{student.libraryCardNumber}</span>
+                  {student.department} · Card <span className="font-mono text-slate-700">{student.libraryCardNumber}</span>
                 </p>
                 <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-slate-900 mt-1">
                   Welcome back, {student.studentName}
@@ -424,36 +564,47 @@ export function StudentPortal({
               <button
                 type="button"
                 onClick={() => setActiveTab('books')}
-                className="inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-xl transition-colors whitespace-nowrap shrink-0"
               >
                 <Search className="w-4 h-4" />
                 Browse Books
               </button>
             </section>
 
-            {/* KPI Row */}
-            <section className="grid grid-cols-2 lg:grid-cols-6 gap-4">
+            {/* Balanced 3x2 KPI Grid */}
+            <section className="grid grid-cols-2 md:grid-cols-3 gap-4">
               {[
-                { label: 'Total Borrowed', value: totalBorrowed, note: 'All time' },
-                { label: 'Currently Borrowed', value: currentlyBorrowed, note: 'Active loans' },
-                { label: 'Returned Books', value: returnedCount, note: 'Completed' },
-                { label: 'Overdue / Pending', value: pendingOverdueCount, note: 'Past due date' },
+                { label: 'Total Borrowed', value: totalBorrowed, note: 'All-time loans', tone: 'text-slate-900' },
+                { label: 'Currently Borrowed', value: currentlyBorrowed, note: 'Active books with you', tone: 'text-blue-700' },
+                { label: 'Returned Books', value: returnedCount, note: 'Completed returns', tone: 'text-emerald-700' },
+                {
+                  label: 'Overdue Books',
+                  value: pendingOverdueCount,
+                  note: pendingOverdueCount > 0 ? 'Past due date' : 'All loans on time',
+                  tone: pendingOverdueCount > 0 ? 'text-red-700' : 'text-slate-900',
+                },
                 {
                   label: 'Outstanding Fines',
                   value: formatCurrency(outstandingAmount, settings.currencyCode),
-                  note: `${pendingPayments.length} pending`,
+                  note: `${pendingPayments.length} pending charge${pendingPayments.length === 1 ? '' : 's'}`,
+                  tone: outstandingAmount > 0 ? 'text-amber-700' : 'text-slate-900',
                 },
-                { label: 'Available Books', value: availableBooksCount, note: `${books.length} titles` },
+                {
+                  label: 'Available Books',
+                  value: availableBooksCount,
+                  note: `${books.length} title${books.length === 1 ? '' : 's'} in catalog`,
+                  tone: 'text-slate-900',
+                },
               ].map((stat) => (
                 <div
                   key={stat.label}
-                  className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col justify-between"
+                  className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-xs flex flex-col justify-between"
                 >
                   <span className="text-xs font-medium text-slate-500">{stat.label}</span>
-                  <span className="text-2xl font-semibold font-mono tabular-nums text-slate-900 mt-2 truncate">
+                  <span className={`text-3xl font-semibold font-mono tabular-nums mt-2.5 truncate ${stat.tone}`}>
                     {stat.value}
                   </span>
-                  <span className="text-xs text-slate-500 mt-1">{stat.note}</span>
+                  <span className="text-xs text-slate-500 mt-1.5">{stat.note}</span>
                 </div>
               ))}
             </section>
@@ -545,24 +696,24 @@ export function StudentPortal({
 
               {/* Right Column: Digital Library Card + Reminders */}
               <div className="lg:col-span-4 space-y-6">
-                <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-sm font-semibold text-slate-900">Your Library Card</h2>
+                <section className="bg-[#0F2557] text-white rounded-2xl p-5 space-y-4 shadow-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-blue-200">{settings.libraryName}</span>
                     <button
                       type="button"
                       onClick={() => setActiveTab('profile')}
-                      className="text-xs font-medium text-blue-700 hover:underline whitespace-nowrap"
+                      className="text-xs font-medium text-white/90 hover:text-white underline-offset-2 hover:underline whitespace-nowrap"
                     >
-                      View full card
+                      Full card
                     </button>
                   </div>
-                  <div className="space-y-1 text-xs text-slate-600">
-                    <p className="text-sm font-semibold text-slate-900">{student.studentName}</p>
-                    <p className="font-mono">USN: {student.usn}</p>
-                    <p>{student.department}</p>
+                  <div className="space-y-1">
+                    <p className="text-lg font-semibold tracking-tight truncate">{student.studentName}</p>
+                    <p className="text-xs font-mono text-blue-100">USN · {student.usn}</p>
+                    <p className="text-xs text-blue-200 truncate">{student.department}</p>
                   </div>
-                  <div className="pt-2 flex justify-center">
-                    <BarcodeDisplay value={student.libraryCardNumber} height={42} width={1.5} />
+                  <div className="bg-white rounded-xl p-3 flex justify-center">
+                    <BarcodeDisplay value={student.libraryCardNumber} height={42} width={1.45} />
                   </div>
                 </section>
 
@@ -838,9 +989,21 @@ export function StudentPortal({
             </section>
 
             <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-              <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+              <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
                 <h2 className="text-base font-semibold text-slate-900">Due-Date Reminders &amp; Alerts</h2>
-                <span className="text-xs font-mono text-slate-500">{unreadNotifications.length} unread</span>
+                <div className="flex items-center gap-3">
+                  {browserAlertPermission === 'default' && (
+                    <button
+                      type="button"
+                      onClick={() => void handleEnableBrowserAlerts()}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#0F2557] bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors whitespace-nowrap"
+                    >
+                      <Bell className="w-3.5 h-3.5" />
+                      Enable Desktop Alerts
+                    </button>
+                  )}
+                  <span className="text-xs font-mono text-slate-500">{unreadNotifications.length} unread</span>
+                </div>
               </div>
               {notifications.length === 0 ? (
                 <div className="px-6 py-12 text-center">
@@ -863,7 +1026,7 @@ export function StudentPortal({
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="text-sm font-semibold text-slate-900">{n.subject}</span>
                           <span className="text-xs text-slate-500">
-                            · {n.channel === 'email' ? 'Email' : n.channel === 'sms' ? 'SMS' : 'In-app'} · {formatDateTime(n.createdAt)}
+                            · {n.channel === 'email' ? 'Email' : n.channel === 'sms' ? 'SMS' : n.channel === 'whatsapp' ? 'WhatsApp' : 'In-app'} · {formatDateTime(n.createdAt)}
                           </span>
                         </div>
                         <p className="text-sm text-slate-600 leading-relaxed">{n.message}</p>
@@ -1086,7 +1249,7 @@ export function StudentPortal({
               </form>
             </section>
 
-            <section className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+            <section className="lg:col-span-5 bg-white border border-slate-200/90 rounded-2xl p-6 space-y-5 shadow-xs">
               <div className="flex items-center justify-between">
                 <div>
                   <h2 className="text-base font-semibold text-slate-900">Digital Library Card</h2>
@@ -1102,23 +1265,25 @@ export function StudentPortal({
                 </button>
               </div>
 
-              <div className="border border-slate-200 rounded-xl p-5 bg-slate-50/70 space-y-4">
+              <div className="rounded-2xl p-5 bg-[#0F2557] text-white space-y-5 shadow-xs">
                 <div className="flex items-start justify-between gap-4">
                   <div className="space-y-1 min-w-0">
-                    <p className="text-xs font-medium text-blue-700">Student Member</p>
-                    <p className="text-lg font-semibold text-slate-900 truncate">{profileName || student.studentName}</p>
-                    <p className="text-xs font-mono text-slate-600">USN: {profileUsn || student.usn}</p>
-                    <p className="text-xs text-slate-600">{profileDept || student.department}</p>
-                    <p className="text-xs font-mono text-slate-600">{profilePhone || student.phoneNumber}</p>
+                    <p className="text-xs font-medium text-blue-200">Student Member</p>
+                    <p className="text-lg font-semibold truncate">{profileName || student.studentName}</p>
+                    <p className="text-xs font-mono text-blue-100">USN: {profileUsn || student.usn}</p>
+                    <p className="text-xs text-blue-200 truncate">{profileDept || student.department}</p>
+                    <p className="text-xs font-mono text-blue-200">{profilePhone || student.phoneNumber}</p>
                   </div>
-                  <QrCodeDisplay
-                    value={`CARD:${profileCard || student.libraryCardNumber}`}
-                    size={84}
-                    alt={`QR code for card ${profileCard || student.libraryCardNumber}`}
-                  />
+                  <div className="bg-white p-1.5 rounded-xl shrink-0">
+                    <QrCodeDisplay
+                      value={`CARD:${profileCard || student.libraryCardNumber}`}
+                      size={76}
+                      alt={`QR code for card ${profileCard || student.libraryCardNumber}`}
+                    />
+                  </div>
                 </div>
-                <div className="pt-3 border-t border-slate-200 flex justify-center">
-                  <BarcodeDisplay value={profileCard || student.libraryCardNumber} height={44} width={1.5} />
+                <div className="bg-white rounded-xl p-3 flex justify-center">
+                  <BarcodeDisplay value={profileCard || student.libraryCardNumber} height={44} width={1.45} />
                 </div>
               </div>
             </section>

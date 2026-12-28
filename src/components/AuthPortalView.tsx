@@ -3,6 +3,7 @@ import {
   BookOpen,
   CreditCard,
   LogOut,
+  Phone,
   ScanLine,
   ShieldCheck,
   UserPlus,
@@ -18,14 +19,19 @@ interface AuthPortalViewProps {
   mode: 'auth' | 'complete_student_profile' | 'admin_denied';
   initialPortal: 'student' | 'admin';
   userEmail: string;
+  userPhone?: string;
   userDisplayName: string;
   scannedCardPrefill: string;
   busy: boolean;
   toast: ToastMessage | null;
+  phoneOtpSentTo?: string;
   onDismissToast: () => void;
   onPortalChange: (portal: 'student' | 'admin') => void;
   onScannedCardPrefill: (card: string) => void;
   onGoogleSignIn: (portal: 'student' | 'admin') => Promise<void>;
+  onSendPhoneOtp: (phoneNumber: string) => Promise<void>;
+  onVerifyPhoneOtp: (otpCode: string) => Promise<void>;
+  onResetPhoneOtp: () => void;
   onEmailSignIn: (portal: 'student' | 'admin', email: string, password: string, phoneNumber?: string) => Promise<void>;
   onStudentEmailRegister: (payload: {
     studentName: string;
@@ -52,14 +58,19 @@ export function AuthPortalView({
   mode,
   initialPortal,
   userEmail,
+  userPhone = '',
   userDisplayName,
   scannedCardPrefill,
   busy,
   toast,
+  phoneOtpSentTo = '',
   onDismissToast,
   onPortalChange,
   onScannedCardPrefill,
   onGoogleSignIn,
+  onSendPhoneOtp,
+  onVerifyPhoneOtp,
+  onResetPhoneOtp,
   onEmailSignIn,
   onStudentEmailRegister,
   onCompleteStudentProfile,
@@ -70,6 +81,10 @@ export function AuthPortalView({
   const [showEmailForm, setShowEmailForm] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
 
+  // Student Phone Number OTP fields
+  const [loginPhone, setLoginPhone] = useState('');
+  const [otpInput, setOtpInput] = useState('');
+
   // Student / Admin Login fields
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
@@ -79,7 +94,7 @@ export function AuthPortalView({
   const [studentName, setStudentName] = useState(userDisplayName || '');
   const [studentEmail, setStudentEmail] = useState(userEmail || '');
   const [studentPassword, setStudentPassword] = useState('');
-  const [phoneNumber, setPhoneNumber] = useState('');
+  const [phoneNumber, setPhoneNumber] = useState(userPhone || '');
   const [usn, setUsn] = useState('');
   const [department, setDepartment] = useState('');
   const [libraryCardNumber, setLibraryCardNumber] = useState(
@@ -94,9 +109,9 @@ export function AuthPortalView({
 
   if (mode === 'admin_denied') {
     return (
-      <div className="min-h-screen bg-[#F4F6F9] flex items-center justify-center p-6">
-        <div className="max-w-md w-full bg-white border border-slate-200 rounded-xl p-8 text-center">
-          <div className="w-12 h-12 rounded-xl bg-red-50 text-red-700 flex items-center justify-center mx-auto mb-4">
+      <div className="min-h-screen bg-[#F6F8FC] flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-white border border-slate-200/90 rounded-2xl p-8 text-center shadow-xs">
+          <div className="w-12 h-12 rounded-xl bg-red-50 text-red-700 flex items-center justify-center mx-auto mb-5">
             <ShieldCheck className="w-6 h-6" />
           </div>
           <h1 className="text-xl font-semibold text-slate-900 mb-2">Admin access restricted</h1>
@@ -127,9 +142,9 @@ export function AuthPortalView({
 
   if (mode === 'complete_student_profile') {
     return (
-      <div className="min-h-screen bg-[#F4F6F9] flex items-center justify-center p-4 sm:p-6">
-        <div className="max-w-2xl w-full bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="px-6 py-5 border-b border-slate-200 flex items-center justify-between gap-4">
+      <div className="min-h-screen bg-[#F6F8FC] flex items-center justify-center p-4 sm:p-6">
+        <div className="max-w-2xl w-full bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-xs">
+          <div className="px-6 sm:px-8 py-6 border-b border-slate-200/80 flex items-start justify-between gap-4">
             <div>
               <h1 className="text-xl font-semibold text-slate-900">Complete your student registration</h1>
               <p className="text-sm text-slate-500 mt-1">
@@ -211,7 +226,7 @@ export function AuthPortalView({
                   required
                   value={usn}
                   onChange={(e) => setUsn(e.target.value.toUpperCase())}
-                  placeholder="e.g. 1RV23CS042"
+                  placeholder="e.g. 025AI&DS19"
                   className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
                 />
               </div>
@@ -223,7 +238,7 @@ export function AuthPortalView({
                   id="complete-phone"
                   type="tel"
                   required
-                  value={phoneNumber}
+                  value={phoneNumber || userPhone}
                   onChange={(e) => setPhoneNumber(e.target.value)}
                   placeholder="+91 98765 43210"
                   className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
@@ -262,7 +277,7 @@ export function AuthPortalView({
                     required
                     value={libraryCardNumber}
                     onChange={(e) => setLibraryCardNumber(e.target.value.toUpperCase())}
-                    placeholder="LIB-100245"
+                    placeholder="e.g. 025AI&DS19 or LIB-100245"
                     className="flex-1 min-w-0 px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
                   />
                   <button
@@ -315,22 +330,26 @@ export function AuthPortalView({
   }
 
   return (
-    <div className="min-h-screen bg-[#F4F6F9] flex flex-col">
-      <header className="w-full bg-white border-b border-slate-200">
+    <div className="min-h-screen bg-[#F6F8FC] flex flex-col">
+      <header className="w-full bg-white/95 backdrop-blur-sm border-b border-slate-200/80 sticky top-0 z-30">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
           <div className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
-            <BookOpen className="w-5 h-5 text-blue-700 shrink-0" />
+            <div className="w-8 h-8 rounded-lg bg-[#0F2557] text-white flex items-center justify-center shrink-0">
+              <BookOpen className="w-4 h-4" />
+            </div>
             <span className="text-lg font-semibold tracking-tight text-slate-900">
               Smart Library
             </span>
           </div>
 
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600">
+          <nav className="hidden md:flex items-center gap-7 text-sm font-medium">
             <button
               type="button"
               onClick={() => onPortalChange('student')}
-              className={`whitespace-nowrap shrink-0 transition-colors ${
-                initialPortal === 'student' ? 'text-blue-700' : 'hover:text-slate-900'
+              className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
+                initialPortal === 'student'
+                  ? 'border-blue-700 text-blue-700'
+                  : 'border-transparent text-slate-600 hover:text-slate-900'
               }`}
             >
               Student Portal
@@ -338,8 +357,10 @@ export function AuthPortalView({
             <button
               type="button"
               onClick={() => onPortalChange('admin')}
-              className={`whitespace-nowrap shrink-0 transition-colors ${
-                initialPortal === 'admin' ? 'text-blue-700' : 'hover:text-slate-900'
+              className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
+                initialPortal === 'admin'
+                  ? 'border-blue-700 text-blue-700'
+                  : 'border-transparent text-slate-600 hover:text-slate-900'
               }`}
             >
               Admin Portal
@@ -349,7 +370,7 @@ export function AuthPortalView({
           <button
             type="button"
             onClick={() => setScannerOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
           >
             <ScanLine className="w-3.5 h-3.5" />
             Scan Card
@@ -357,56 +378,56 @@ export function AuthPortalView({
         </div>
       </header>
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-12">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-12 flex items-center">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch w-full">
           {/* Left editorial hero column */}
-          <div className="lg:col-span-6 flex flex-col bg-white border border-slate-200 rounded-xl overflow-hidden">
-            <div className="relative h-64 sm:h-72 lg:h-80 w-full bg-slate-100 overflow-hidden">
+          <div className="lg:col-span-7 flex flex-col bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-xs">
+            <div className="relative h-64 sm:h-80 lg:h-[340px] w-full bg-[#0F2557] overflow-hidden">
               <img
                 src={HERO_IMAGE_PATH}
                 alt="Modern university library reading hall with blue shelving and natural daylight"
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-cover"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-slate-900/75 via-slate-900/20 to-transparent" />
-              <div className="absolute bottom-5 left-6 right-6 text-white">
-                <p className="text-xs font-medium text-blue-100 mb-1">
-                  University Circulation &amp; Catalog Platform
+              <div className="absolute inset-0 bg-gradient-to-t from-[#0F2557]/90 via-[#0F2557]/35 to-transparent" />
+              <div className="absolute bottom-6 left-6 right-6 sm:left-8 sm:right-8 text-white">
+                <p className="text-xs font-medium text-blue-100 mb-1.5">
+                  Campus Circulation &amp; Catalog Platform
                 </p>
-                <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight leading-tight text-balance">
+                <h1 className="text-2xl sm:text-4xl font-semibold tracking-tight leading-tight text-balance">
                   Smart Library Management System
                 </h1>
               </div>
             </div>
 
-            <div className="p-6 sm:p-8 flex-1 flex flex-col justify-between gap-6">
-              <p className="text-sm text-slate-600 leading-relaxed max-w-prose">
-                Access live book availability, barcode-assisted issue and return desks, student borrowing history, verified payment QR codes, and automated due-date reminders in one workspace.
+            <div className="p-6 sm:p-8 flex-1 flex flex-col justify-between gap-8">
+              <p className="text-[15px] text-slate-600 leading-relaxed max-w-prose">
+                A calm, modern workspace for live book availability, camera barcode checkouts, verified QR fee receipts, and timely due-date reminders.
               </p>
 
-              <div className="grid grid-cols-2 gap-x-6 gap-y-5 pt-5 border-t border-slate-200">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-6 pt-6 border-t border-slate-200/80">
                 <div>
                   <p className="text-sm font-semibold text-slate-900">Student Portal</p>
                   <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                    Browse books, inspect charges, track due dates, and manage your library card.
+                    Browse books, inspect charges, track due dates, and carry your digital card.
                   </p>
                 </div>
                 <div>
                   <p className="text-sm font-semibold text-slate-900">Admin Portal</p>
                   <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                    Scan barcodes, manage catalog stock, verify fee receipts, and send reminders.
+                    Scan book barcodes to add stock, run issue &amp; return desks, and verify payments.
                   </p>
                 </div>
                 <div>
-                  <p className="text-sm font-semibold text-slate-900">Barcode &amp; QR Ready</p>
+                  <p className="text-sm font-semibold text-slate-900">Barcode &amp; QR Scanning</p>
                   <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                    Live device camera scanning paired with manual USB scanner input.
+                    Fast camera scanning with seamless USB reader and manual entry fallback.
                   </p>
                 </div>
                 <div>
                   <p className="text-sm font-semibold text-slate-900">Verified Payments</p>
                   <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                    Dues stay pending until an authorized admin verifies transaction receipts.
+                    Pending dues are marked completed only after administrator confirmation.
                   </p>
                 </div>
               </div>
@@ -414,14 +435,14 @@ export function AuthPortalView({
           </div>
 
           {/* Right auth card column */}
-          <div className="lg:col-span-6 bg-white border border-slate-200 rounded-xl p-6 sm:p-8 flex flex-col justify-center">
-            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg mb-6">
+          <div className="lg:col-span-5 bg-white border border-slate-200/90 rounded-2xl p-6 sm:p-8 flex flex-col justify-center shadow-xs">
+            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl mb-7">
               <button
                 type="button"
                 onClick={() => onPortalChange('student')}
-                className={`flex-1 py-2 px-3 text-sm font-medium rounded-md transition-colors whitespace-nowrap ${
+                className={`flex-1 py-2.5 px-3 text-sm font-medium rounded-lg transition-all whitespace-nowrap ${
                   initialPortal === 'student'
-                    ? 'bg-white text-blue-700 shadow-sm'
+                    ? 'bg-white text-blue-700 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -430,9 +451,9 @@ export function AuthPortalView({
               <button
                 type="button"
                 onClick={() => onPortalChange('admin')}
-                className={`flex-1 py-2 px-3 text-sm font-medium rounded-md transition-colors whitespace-nowrap ${
+                className={`flex-1 py-2.5 px-3 text-sm font-medium rounded-lg transition-all whitespace-nowrap ${
                   initialPortal === 'admin'
-                    ? 'bg-white text-blue-700 shadow-sm'
+                    ? 'bg-white text-blue-700 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -440,18 +461,18 @@ export function AuthPortalView({
               </button>
             </div>
 
-            <div className="mb-5">
-              <h2 className="text-xl font-semibold text-slate-900">
+            <div className="mb-6">
+              <h2 className="text-2xl font-semibold text-slate-900">
                 {initialPortal === 'student'
                   ? authTab === 'login'
                     ? 'Student sign in'
                     : 'Create student account'
                   : 'Administrator sign in'}
               </h2>
-              <p className="text-sm text-slate-500 mt-1">
+              <p className="text-sm text-slate-500 mt-1.5 leading-relaxed">
                 {initialPortal === 'student'
-                  ? 'Sign in with Google or register your library card, USN, and department.'
-                  : 'Restricted to authorized library administrators with verified accounts.'}
+                  ? 'Enter your mobile number to receive a one-time code, or continue with Google.'
+                  : 'Access is reserved for authorized library administrators.'}
               </p>
             </div>
 
@@ -476,12 +497,110 @@ export function AuthPortalView({
                 </div>
               )}
 
-              {/* Primary Google Sign-In */}
+              {/* Student Phone Number OTP Sign-In */}
+              {initialPortal === 'student' && (
+                <div className="space-y-3">
+                  <div id="recaptcha-container" />
+                  {!phoneOtpSentTo ? (
+                    <form
+                      className="space-y-2.5"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void onSendPhoneOtp(loginPhone);
+                      }}
+                    >
+                      <label htmlFor="student-phone-login" className="block text-xs font-medium text-slate-700">
+                        Student Mobile Number
+                      </label>
+                      <div className="flex items-stretch gap-2">
+                        <div className="relative flex-1 min-w-0">
+                          <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            id="student-phone-login"
+                            type="tel"
+                            required
+                            value={loginPhone}
+                            onChange={(e) => setLoginPhone(e.target.value)}
+                            placeholder="+91 98765 43210"
+                            className="w-full pl-9 pr-3 py-2.5 text-sm font-mono bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                          />
+                        </div>
+                        <button
+                          type="submit"
+                          disabled={busy || !loginPhone.trim()}
+                          className="px-4 py-2.5 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-xl transition-colors whitespace-nowrap shrink-0"
+                        >
+                          {busy ? 'Sending...' : 'Send OTP'}
+                        </button>
+                      </div>
+                      <p className="text-xs text-slate-500">
+                        Enter your 10-digit number (defaults to +91) or include your country code.
+                      </p>
+                    </form>
+                  ) : (
+                    <form
+                      className="space-y-2.5 p-4 bg-blue-50/60 border border-blue-200 rounded-xl"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void onVerifyPhoneOtp(otpInput);
+                      }}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <label htmlFor="student-otp-code" className="text-xs font-medium text-blue-950">
+                          Enter 6-digit OTP sent to <span className="font-mono">{phoneOtpSentTo}</span>
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOtpInput('');
+                            onResetPhoneOtp();
+                          }}
+                          className="text-xs font-medium text-blue-700 hover:underline whitespace-nowrap shrink-0"
+                        >
+                          Change
+                        </button>
+                      </div>
+                      <div className="flex items-stretch gap-2">
+                        <input
+                          id="student-otp-code"
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={6}
+                          required
+                          autoFocus
+                          value={otpInput}
+                          onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                          placeholder="123456"
+                          className="flex-1 min-w-0 px-3 py-2.5 text-base font-mono tracking-[0.25em] text-center bg-white border border-blue-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                        />
+                        <button
+                          type="submit"
+                          disabled={busy || otpInput.length !== 6}
+                          className="px-4 py-2.5 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-xl transition-colors whitespace-nowrap shrink-0"
+                        >
+                          {busy ? 'Verifying...' : 'Verify & Login'}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  <div className="relative py-1">
+                    <div className="absolute inset-0 flex items-center" aria-hidden="true">
+                      <div className="w-full border-t border-slate-200" />
+                    </div>
+                    <div className="relative flex justify-center text-xs">
+                      <span className="px-2.5 bg-white text-slate-400">or</span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Google Sign-In */}
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => void onGoogleSignIn(initialPortal)}
-                className="w-full flex items-center justify-center gap-2.5 px-4 py-2.5 text-sm font-medium text-slate-900 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
+                className="w-full flex items-center justify-center gap-2.5 px-4 py-2.5 text-sm font-medium text-slate-900 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-60 rounded-xl transition-colors whitespace-nowrap"
               >
                 <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                   <path
@@ -719,7 +838,7 @@ export function AuthPortalView({
                         required
                         value={usn}
                         onChange={(e) => setUsn(e.target.value.toUpperCase())}
-                        placeholder="1RV23CS042"
+                        placeholder="e.g. 025AI&DS19"
                         className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
                       />
                     </div>
@@ -800,7 +919,7 @@ export function AuthPortalView({
                         required
                         value={libraryCardNumber}
                         onChange={(e) => setLibraryCardNumber(e.target.value.toUpperCase())}
-                        placeholder="LIB-100245"
+                        placeholder="e.g. 025AI&DS19 or LIB-100245"
                         className="flex-1 min-w-0 px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
                       />
                       <button

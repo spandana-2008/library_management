@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
-import { Pencil, Plus, ScanLine, Search, Trash2, X } from 'lucide-react';
+import { Loader2, Pencil, Plus, ScanLine, Search, Trash2, X } from 'lucide-react';
 import { collection, deleteDoc, doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
-import { db, formatReadableError, handleFirestoreError, OperationType } from '../../lib/firebase';
+import { auth, db, formatReadableError, handleFirestoreError, OperationType } from '../../lib/firebase';
 import { formatCurrency } from '../../lib/format';
 import { sanitizeIdSegment, validateBookInput } from '../../lib/validation';
 import type { BookRecord, LibrarySettingsRecord } from '../../types';
@@ -33,6 +33,12 @@ interface BookFormState {
   loanDurationDays: string;
 }
 
+interface LookupNotice {
+  tone: 'loading' | 'success' | 'info' | 'warning';
+  text: string;
+  canIncrementCopy?: boolean;
+}
+
 const EMPTY_FORM = (settings: LibrarySettingsRecord): BookFormState => ({
   bookCode: '',
   barcode: '',
@@ -50,6 +56,28 @@ const EMPTY_FORM = (settings: LibrarySettingsRecord): BookFormState => ({
   loanDurationDays: String(settings.defaultLoanDays || 14),
 });
 
+function extractIsbnDigits(raw: string): string {
+  return raw.replace(/[^0-9Xx]/g, '').toUpperCase();
+}
+
+function isLikelyIsbn(raw: string): boolean {
+  const digits = extractIsbnDigits(raw);
+  return /^[0-9]{9}[0-9X]$|^[0-9]{13}$/.test(digits);
+}
+
+function suggestBookCode(scannedBarcode: string, existingBooks: BookRecord[]): string {
+  const clean = scannedBarcode.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+  const suffix = clean.length >= 6 ? clean.slice(-6) : clean || Date.now().toString(36).toUpperCase().slice(-5);
+  let candidate = `BK-${suffix}`;
+  const used = new Set(existingBooks.map((b) => b.bookCode.toUpperCase()));
+  let counter = 2;
+  while (used.has(candidate.toUpperCase())) {
+    candidate = `BK-${suffix}-${counter}`;
+    counter += 1;
+  }
+  return candidate.slice(0, 40);
+}
+
 export function AdminCatalogSection({
   books,
   settings,
@@ -61,8 +89,10 @@ export function AdminCatalogSection({
   const [editingBook, setEditingBook] = useState<BookRecord | null>(null);
   const [form, setForm] = useState<BookFormState>(() => EMPTY_FORM(settings));
   const [saving, setSaving] = useState(false);
-  const [scannerTarget, setScannerTarget] = useState<'search' | 'barcode' | null>(null);
+  const [scannerTarget, setScannerTarget] = useState<'search' | 'barcode' | 'quick_add' | null>(null);
   const [deleteCandidate, setDeleteCandidate] = useState<BookRecord | null>(null);
+  const [lookupNotice, setLookupNotice] = useState<LookupNotice | null>(null);
+  const [lookingUp, setLookingUp] = useState(false);
 
   const filteredBooks = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -73,18 +103,21 @@ export function AdminCatalogSection({
         b.author.toLowerCase().includes(q) ||
         b.bookCode.toLowerCase().includes(q) ||
         b.barcode.toLowerCase().includes(q) ||
-        b.category.toLowerCase().includes(q)
+        b.category.toLowerCase().includes(q) ||
+        (b.isbn || '').toLowerCase().includes(q)
     );
   }, [books, search]);
 
   const openAddModal = () => {
     setEditingBook(null);
+    setLookupNotice(null);
     setForm(EMPTY_FORM(settings));
     setModalOpen(true);
   };
 
-  const openEditModal = (book: BookRecord) => {
+  const openEditModal = (book: BookRecord, notice: LookupNotice | null = null) => {
     setEditingBook(book);
+    setLookupNotice(notice);
     setForm({
       bookCode: book.bookCode,
       barcode: book.barcode,
@@ -102,6 +135,145 @@ export function AdminCatalogSection({
       loanDurationDays: String(book.loanDurationDays),
     });
     setModalOpen(true);
+  };
+
+  const lookupBookByIsbn = async (rawCode: string, overwriteFilled = false) => {
+    const isbn = extractIsbnDigits(rawCode);
+    if (!isLikelyIsbn(isbn)) {
+      setLookupNotice({
+        tone: 'warning',
+        text: 'Scanned barcode is not a 10- or 13-digit ISBN. Please enter the book details manually.',
+      });
+      return;
+    }
+
+    setLookingUp(true);
+    setLookupNotice({
+      tone: 'loading',
+      text: `Looking up book details for ISBN ${isbn}...`,
+    });
+
+    try {
+      const user = auth.currentUser;
+      const token = user ? await user.getIdToken() : '';
+      const resp = await fetch(`/api/books/lookup-isbn/${encodeURIComponent(isbn)}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!resp.ok) {
+        setLookupNotice({
+          tone: 'warning',
+          text: 'Could not reach the book lookup service right now. Enter details manually and save.',
+        });
+        return;
+      }
+      const data = (await resp.json()) as {
+        found?: boolean;
+        source?: string;
+        book?: {
+          isbn?: string;
+          title?: string;
+          author?: string;
+          publisher?: string;
+          category?: string;
+          description?: string;
+        } | null;
+      };
+      if (data.found && data.book) {
+        const fetched = data.book;
+        setForm((f) => ({
+          ...f,
+          isbn: fetched.isbn || f.isbn || isbn,
+          title: overwriteFilled || !f.title.trim() ? fetched.title || f.title : f.title,
+          author: overwriteFilled || !f.author.trim() ? fetched.author || f.author : f.author,
+          publisher: overwriteFilled || !f.publisher.trim() ? fetched.publisher || f.publisher : f.publisher,
+          category:
+            (overwriteFilled || !f.category.trim() || f.category === 'Computer Science') && fetched.category
+              ? fetched.category
+              : f.category,
+          description: overwriteFilled || !f.description.trim() ? fetched.description || f.description : f.description,
+        }));
+        const sourceLabel = data.source === 'google_books' ? 'Google Books' : 'Open Library';
+        setLookupNotice({
+          tone: 'success',
+          text: `Loaded details from ${sourceLabel}. Review fields, set quantity & shelf location, then save.`,
+        });
+      } else {
+        setLookupNotice({
+          tone: 'info',
+          text: `No online match found for ISBN ${isbn}. Enter the book details manually and save.`,
+        });
+      }
+    } catch {
+      setLookupNotice({
+        tone: 'warning',
+        text: 'Online book lookup failed. Enter the book details manually and save.',
+      });
+    } finally {
+      setLookingUp(false);
+    }
+  };
+
+  const handleQuickAddBarcodeScan = (rawScanned: string) => {
+    const cleanedBarcode = sanitizeIdSegment(rawScanned);
+    const displayBarcode = cleanedBarcode || rawScanned.trim();
+    const scannedDigits = extractIsbnDigits(rawScanned);
+
+    const existing = books.find((b) => {
+      if (b.barcode.trim().toLowerCase() === displayBarcode.toLowerCase()) return true;
+      if (b.bookCode.trim().toLowerCase() === displayBarcode.toLowerCase()) return true;
+      if (scannedDigits && scannedDigits.length >= 10) {
+        const bookIsbnDigits = extractIsbnDigits(b.isbn || '');
+        const bookBarcodeDigits = extractIsbnDigits(b.barcode || '');
+        if (bookIsbnDigits === scannedDigits || bookBarcodeDigits === scannedDigits) return true;
+      }
+      return false;
+    });
+
+    if (existing) {
+      openEditModal(existing, {
+        tone: 'info',
+        text: `This barcode already exists in the catalog (${existing.bookCode}). Click +1 Copy to add stock, or edit details below.`,
+        canIncrementCopy: true,
+      });
+      return;
+    }
+
+    const base = EMPTY_FORM(settings);
+    const isbnValue = isLikelyIsbn(rawScanned) ? scannedDigits : '';
+    setEditingBook(null);
+    setLookupNotice(null);
+    setForm({
+      ...base,
+      bookCode: suggestBookCode(displayBarcode, books),
+      barcode: displayBarcode,
+      isbn: isbnValue,
+    });
+    setModalOpen(true);
+
+    if (isbnValue) {
+      void lookupBookByIsbn(isbnValue, true);
+    } else {
+      setLookupNotice({
+        tone: 'info',
+        text: `Barcode "${displayBarcode}" captured. Enter the book title, author, and quantity to add it.`,
+      });
+    }
+  };
+
+  const handleModalBarcodeScan = (rawScanned: string) => {
+    const cleanedBarcode = sanitizeIdSegment(rawScanned) || rawScanned.trim();
+    const isbnValue = isLikelyIsbn(rawScanned) ? extractIsbnDigits(rawScanned) : '';
+
+    setForm((f) => ({
+      ...f,
+      barcode: cleanedBarcode,
+      isbn: isbnValue || f.isbn,
+      bookCode: !editingBook && !f.bookCode.trim() ? suggestBookCode(cleanedBarcode, books) : f.bookCode,
+    }));
+
+    if (!editingBook && isbnValue) {
+      void lookupBookByIsbn(isbnValue, false);
+    }
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -202,17 +374,27 @@ export function AdminCatalogSection({
             Add, edit, delete, and manage quantities, barcodes, borrowing fees, and fine rates.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openAddModal}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
-        >
-          <Plus className="w-4 h-4" />
-          Add New Book
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setScannerTarget('quick_add')}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
+          >
+            <ScanLine className="w-4 h-4" />
+            Scan to Add Book
+          </button>
+          <button
+            type="button"
+            onClick={openAddModal}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            Add New Book
+          </button>
+        </div>
       </div>
 
-      <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
+      <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-xs flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
         <div className="relative flex-1 max-w-md">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
@@ -220,20 +402,20 @@ export function AdminCatalogSection({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search book title, author, ID, or barcode..."
-            className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+            className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
           />
         </div>
         <button
           type="button"
           onClick={() => setScannerTarget('search')}
-          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors whitespace-nowrap shrink-0"
+          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-xl transition-colors whitespace-nowrap shrink-0"
         >
           <ScanLine className="w-4 h-4" />
           Find by Barcode
         </button>
       </div>
 
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      <div className="bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-xs">
         {filteredBooks.length === 0 ? (
           <div className="px-6 py-14 text-center">
             <p className="text-sm font-medium text-slate-900">No books in catalog</p>
@@ -340,6 +522,44 @@ export function AdminCatalogSection({
               </button>
             </div>
             <form onSubmit={(e) => void handleSave(e)} className="p-6 space-y-4">
+              {lookupNotice && (
+                <div
+                  className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-3.5 py-2.5 rounded-lg border text-xs ${
+                    lookupNotice.tone === 'success'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : lookupNotice.tone === 'warning'
+                      ? 'bg-amber-50 border-amber-200 text-amber-800'
+                      : 'bg-blue-50 border-blue-200 text-blue-800'
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    {lookupNotice.tone === 'loading' && (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                    )}
+                    <span>{lookupNotice.text}</span>
+                  </div>
+                  {lookupNotice.canIncrementCopy && editingBook && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setForm((f) => ({
+                          ...f,
+                          totalQuantity: String((Number(f.totalQuantity) || 0) + 1),
+                          availableQuantity: String((Number(f.availableQuantity) || 0) + 1),
+                        }));
+                        setLookupNotice({
+                          tone: 'success',
+                          text: 'Added +1 copy to Total and Available quantity. Click Save Changes to update stock.',
+                        });
+                      }}
+                      className="px-3 py-1.5 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-md whitespace-nowrap shrink-0"
+                    >
+                      +1 Copy
+                    </button>
+                  )}
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label htmlFor="bk-code" className="block text-xs font-medium text-slate-700 mb-1">
@@ -519,14 +739,24 @@ export function AdminCatalogSection({
                   <label htmlFor="bk-isbn" className="block text-xs font-medium text-slate-700 mb-1">
                     ISBN
                   </label>
-                  <input
-                    id="bk-isbn"
-                    type="text"
-                    value={form.isbn}
-                    onChange={(e) => setForm((f) => ({ ...f, isbn: e.target.value }))}
-                    placeholder="978-0-13-110362-7"
-                    className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                  />
+                  <div className="flex gap-2">
+                    <input
+                      id="bk-isbn"
+                      type="text"
+                      value={form.isbn}
+                      onChange={(e) => setForm((f) => ({ ...f, isbn: e.target.value }))}
+                      placeholder="978-0-13-110362-7"
+                      className="flex-1 min-w-0 px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                    />
+                    <button
+                      type="button"
+                      disabled={lookingUp || !(form.isbn.trim() || form.barcode.trim())}
+                      onClick={() => void lookupBookByIsbn(form.isbn.trim() || form.barcode.trim(), true)}
+                      className="px-3 py-2 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 disabled:opacity-50 rounded-lg whitespace-nowrap shrink-0"
+                    >
+                      {lookingUp ? 'Looking up...' : 'Auto-fill'}
+                    </button>
+                  </div>
                 </div>
                 <div>
                   <label htmlFor="bk-pub" className="block text-xs font-medium text-slate-700 mb-1">
@@ -619,12 +849,25 @@ export function AdminCatalogSection({
 
       <CameraScannerModal
         open={scannerTarget !== null}
-        title={scannerTarget === 'barcode' ? 'Scan Book Barcode' : 'Find Book by Barcode'}
-        description="Point your camera at the book's ISBN or library barcode label."
+        scanMode="barcode"
+        title={
+          scannerTarget === 'quick_add'
+            ? 'Scan Book Barcode to Add'
+            : scannerTarget === 'barcode'
+            ? 'Scan Book Barcode'
+            : 'Find Book by Barcode'
+        }
+        description={
+          scannerTarget === 'quick_add'
+            ? 'Hold the book ISBN barcode flat inside the frame to auto-fill its details.'
+            : "Point your camera at the book's ISBN or library barcode label."
+        }
         placeholder="e.g. 9780262046305"
         onScan={(code) => {
-          if (scannerTarget === 'barcode') {
-            setForm((f) => ({ ...f, barcode: code }));
+          if (scannerTarget === 'quick_add') {
+            handleQuickAddBarcodeScan(code);
+          } else if (scannerTarget === 'barcode') {
+            handleModalBarcodeScan(code);
           } else {
             setSearch(code);
           }

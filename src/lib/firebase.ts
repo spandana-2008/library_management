@@ -97,13 +97,31 @@ export function formatReadableError(error: unknown, fallback = 'Something went w
     return 'Your browser blocked the sign-in popup. Allow popups for this site and click Continue with Google again.';
   }
   if (raw.includes('auth/unauthorized-domain')) {
-    return 'This app domain is not authorized yet in Firebase Authentication. Add it under Firebase Console → Authentication → Settings → Authorized domains.';
+    const host = typeof window !== 'undefined' && window.location?.hostname ? window.location.hostname : '';
+    return host
+      ? `The domain "${host}" is not authorized in Firebase Authentication yet. Add it under Firebase Console → Authentication → Settings → Authorized domains.`
+      : 'This app domain is not authorized yet in Firebase Authentication. Add it under Firebase Console → Authentication → Settings → Authorized domains.';
   }
   if (raw.includes('auth/network-request-failed')) {
     return 'Network error during sign-in. Check your connection and try again.';
   }
   if (raw.includes('auth/operation-not-allowed')) {
-    return 'Email & password sign-in is not enabled in Firebase Authentication yet. Click "Continue with Google" above to sign in immediately.';
+    return 'This sign-in method (Phone / Email-Password) is not enabled in Firebase Authentication yet. Enable it in Firebase Console → Authentication → Sign-in method, or use Continue with Google.';
+  }
+  if (raw.includes('auth/invalid-phone-number')) {
+    return 'Please enter a valid phone number with country code (e.g. +91 98765 43210).';
+  }
+  if (raw.includes('auth/invalid-verification-code')) {
+    return 'The 6-digit OTP code is incorrect. Please check and try again.';
+  }
+  if (raw.includes('auth/code-expired')) {
+    return 'This OTP code has expired. Please request a new code.';
+  }
+  if (raw.includes('auth/too-many-requests')) {
+    return 'Too many attempts. Please wait a minute before trying again.';
+  }
+  if (raw.includes('auth/captcha-check-failed')) {
+    return 'Security verification failed. Ensure this domain is added to Firebase Authorized Domains and try again.';
   }
   if (raw.includes('auth/invalid-credential') || raw.includes('auth/wrong-password') || raw.includes('auth/user-not-found')) {
     return 'Invalid email or password.';
@@ -112,4 +130,13 @@ export function formatReadableError(error: unknown, fallback = 'Something went w
     return 'You do not have permission to perform this action.';
   }
   return raw || fallback;
+}
+
+export function normalizePhoneToE164(raw: string): string {
+  const cleaned = raw.trim().replace(/[^\d+]/g, '');
+  if (!cleaned) return '';
+  if (cleaned.startsWith('+')) return cleaned;
+  // Default 10-digit local numbers to +91 for seamless entry
+  if (/^\d{10}$/.test(cleaned)) return `+91${cleaned}`;
+  return `+${cleaned}`;
 }

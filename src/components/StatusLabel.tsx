@@ -4,18 +4,16 @@ interface StatusLabelProps {
 }
 
 const TONE_CLASSES: Record<StatusLabelProps['tone'], string> = {
-  blue: 'text-blue-800 bg-blue-50',
-  green: 'text-emerald-800 bg-emerald-50',
-  amber: 'text-amber-800 bg-amber-50',
-  red: 'text-red-800 bg-red-50',
-  slate: 'text-slate-700 bg-slate-100',
+  blue: 'text-blue-700',
+  green: 'text-emerald-700',
+  amber: 'text-amber-700',
+  red: 'text-red-700',
+  slate: 'text-slate-600',
 };
 
 export function StatusLabel({ tone, label }: StatusLabelProps) {
   return (
-    <span
-      className={`inline-block px-2 py-0.5 text-xs font-medium rounded whitespace-nowrap ${TONE_CLASSES[tone]}`}
-    >
+    <span className={`inline-block text-xs font-semibold whitespace-nowrap ${TONE_CLASSES[tone]}`}>
       {label}
     </span>
   );
